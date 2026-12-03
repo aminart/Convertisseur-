@@ -18,7 +18,7 @@
 - Tableaux : CSV, Excel et JSON dans tous les sens (séparateur au choix, UTF-8 lisible par Excel).
 - Images : PNG, JPEG et WebP, avec réduction de la largeur.
 - Page « Formats » : toutes les conversions, et ce qui sert à chaque app de la suite.
-- Fiche de l'app pour le catalogue de Studio Dock (`catalogue/convertisseur.json`) et icône corail de la suite.
+- Fiche de l'app pour le catalogue de Studio Dock (`catalogue/convertisseur.json`) et icône rose de la suite.
 - Workflows GitHub : tests à chaque push, fabrication de l'exe, et release automatique à la fusion d'une PR qui
   change de version (`scripts/bump_version.py`).
 

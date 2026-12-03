@@ -2,9 +2,9 @@
   <title>Convertisseur</title>
   <defs>
     <linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFB199"/>
-      <stop offset="0.55" stop-color="#E8664A"/>
-      <stop offset="1" stop-color="#9C3320"/>
+      <stop offset="0" stop-color="#F7A1CF"/>
+      <stop offset="0.55" stop-color="#D3448F"/>
+      <stop offset="1" stop-color="#8A1F5A"/>
     </linearGradient>
     <linearGradient id="ambre" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#FFD08A"/>

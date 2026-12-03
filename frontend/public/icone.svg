@@ -2,17 +2,17 @@
   <title>Convertisseur</title>
   <defs>
     <linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFB199"/>
-      <stop offset="0.55" stop-color="#E8664A"/>
-      <stop offset="1" stop-color="#9C3320"/>
+      <stop offset="0" stop-color="#F7A1CF"/>
+      <stop offset="0.55" stop-color="#D3448F"/>
+      <stop offset="1" stop-color="#8A1F5A"/>
     </linearGradient>
     <linearGradient id="blanc" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#FFFFFF"/>
       <stop offset="1" stop-color="#EEF1FA"/>
     </linearGradient>
     <linearGradient id="clair" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFE3D9"/>
-      <stop offset="1" stop-color="#FFC2AE"/>
+      <stop offset="0" stop-color="#FCE3F0"/>
+      <stop offset="1" stop-color="#F5B8D8"/>
     </linearGradient>
     <linearGradient id="ambre" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#FFD08A"/>
@@ -27,19 +27,19 @@
     <circle cx="40" cy="480" r="130" fill="#FFFFFF" opacity=".07"/>
   </g>
   <!-- Document de départ (en arrière) -->
-  <rect x="86" y="96" width="196" height="248" rx="36" fill="#5A1A0E" opacity=".35" filter="url(#flou)" transform="translate(0 16)"/>
+  <rect x="86" y="96" width="196" height="248" rx="36" fill="#4A0F30" opacity=".35" filter="url(#flou)" transform="translate(0 16)"/>
   <rect x="86" y="96" width="196" height="248" rx="36" fill="url(#clair)"/>
-  <rect x="122" y="146" width="112" height="20" rx="10" fill="#E8664A" opacity=".55"/>
-  <rect x="122" y="186" width="84" height="20" rx="10" fill="#E8664A" opacity=".4"/>
+  <rect x="122" y="146" width="112" height="20" rx="10" fill="#D3448F" opacity=".55"/>
+  <rect x="122" y="186" width="84" height="20" rx="10" fill="#D3448F" opacity=".4"/>
   <!-- Document d'arrivée (devant) : un schéma -->
-  <rect x="214" y="168" width="212" height="260" rx="38" fill="#5A1A0E" opacity=".38" filter="url(#flou)" transform="translate(0 16)"/>
+  <rect x="214" y="168" width="212" height="260" rx="38" fill="#4A0F30" opacity=".38" filter="url(#flou)" transform="translate(0 16)"/>
   <rect x="214" y="168" width="212" height="260" rx="38" fill="url(#blanc)"/>
-  <rect x="252" y="214" width="62" height="44" rx="12" fill="#E8664A"/>
-  <rect x="326" y="292" width="62" height="44" rx="12" fill="#9C3320" opacity=".75"/>
-  <path d="M283 258 V314 H326" fill="none" stroke="#E8664A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="252" y="214" width="62" height="44" rx="12" fill="#D3448F"/>
+  <rect x="326" y="292" width="62" height="44" rx="12" fill="#8A1F5A" opacity=".75"/>
+  <path d="M283 258 V314 H326" fill="none" stroke="#D3448F" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
   <rect x="252" y="366" width="136" height="18" rx="9" fill="#C9CEDB"/>
   <!-- Pastille ambre : l'échange de format -->
-  <circle cx="142" cy="392" r="78" fill="#5A1A0E" opacity=".3" filter="url(#flou)" transform="translate(0 16)"/>
+  <circle cx="142" cy="392" r="78" fill="#4A0F30" opacity=".3" filter="url(#flou)" transform="translate(0 16)"/>
   <circle cx="142" cy="392" r="78" fill="url(#ambre)"/>
   <path d="M104 374 H176 M158 354 L178 374 L158 394" fill="none" stroke="#FFFFFF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M180 414 H108 M126 394 L106 414 L126 434" fill="none" stroke="#FFFFFF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
