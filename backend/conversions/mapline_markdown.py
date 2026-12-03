@@ -35,7 +35,7 @@ def convert_mapline(content: bytes, title: str = "Projet") -> str:
         raise NotAMaplineFile("Ce fichier n'est pas un projet Mapline valide.")
     version = raw.get("version")
     if isinstance(version, (int, float)) and version > SUPPORTED_VERSION:
-        raise NotAMaplineFile("Ce projet vient d'une version plus récente de Mapline, que le Convertisseur ne sait pas encore lire.")
+        raise NotAMaplineFile("Ce projet vient d'une version plus récente de Mapline, que ConvertHub ne sait pas encore lire.")
 
     if version in (None, 1):
         docs: list[Any] = [{"kind": "mission-map", "name": "", "map": raw}]

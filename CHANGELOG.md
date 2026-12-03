@@ -6,8 +6,9 @@
 
 ### Ajouté
 
-- Convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez l'app où les utiliser ou le
-  format d'arrivée, téléchargez le résultat, un par un ou dans un .zip. Tout se fait sur le poste, sans IA.
+- ConvertHub, le convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez l'app où les
+  utiliser ou le format d'arrivée, téléchargez le résultat, un par un ou dans un .zip. Tout se fait sur le poste,
+  sans IA.
 - Schémas draw.io (.drawio, .xml, .drawio.png, .drawio.svg) en projets Mapline : chaque page devient un Flow, une
   Arborescence ou les deux, couleurs comprises, avec le compte rendu de ce qui a été laissé de côté. Mêmes règles
   que le script `drawio-to-mapline` de Mapline.
@@ -31,11 +32,11 @@
 - Changer une option ne fait plus disparaître les résultats : ils restent téléchargeables, marqués « à refaire ».
 - Les réglages (app, format, options) sont retenus d'une fois sur l'autre.
 - Page « Formats » : toutes les conversions, et ce qui sert à chaque app de la suite.
-- Fiche de l'app pour le catalogue de Studio Dock (`catalogue/convertisseur.json`) et icône rose de la suite.
+- Fiche de l'app pour le catalogue de Studio Dock (`catalogue/converthub.json`) et icône rose de la suite.
 - Workflows GitHub : tests à chaque push, fabrication de l'exe, et release automatique à la fusion d'une PR qui
   change de version (`scripts/bump_version.py`).
 
 ### Sécurité
 
-- Une page web ouverte dans le navigateur ne peut pas se servir du Convertisseur : seules l'adresse 127.0.0.1
+- Une page web ouverte dans le navigateur ne peut pas se servir de ConvertHub : seules l'adresse 127.0.0.1
   (ou localhost) et l'interface de l'app sont acceptées.

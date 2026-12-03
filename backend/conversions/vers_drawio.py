@@ -159,7 +159,7 @@ def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str], list[str]]:
     if not isinstance(raw, dict):
         raise NotConvertible("Ce fichier n'est pas un projet Mapline valide.")
     docs = raw.get("docs") if isinstance(raw.get("docs"), list) else [{"kind": "mission-map"}]
-    mxfile = ElementTree.Element("mxfile", host="Convertisseur", type="device")
+    mxfile = ElementTree.Element("mxfile", host="ConvertHub", type="device")
     report: list[str] = []
     ignored: list[str] = []
     names = {"mission-map": "Carte d'expérience", "persona": "Fiche persona", "persona-links": "Liens personas"}
@@ -194,5 +194,5 @@ def extract_drawio(content: bytes, extension: str) -> bytes:
     """Le schéma inclus dans une image exportée de draw.io, en fichier .drawio modifiable."""
     xml_text = xml_from_file(content, extension)
     if xml_text.lstrip().startswith("<mxGraphModel"):
-        xml_text = f'<mxfile host="Convertisseur"><diagram name="Page-1">{xml_text}</diagram></mxfile>'
+        xml_text = f'<mxfile host="ConvertHub"><diagram name="Page-1">{xml_text}</diagram></mxfile>'
     return xml_text.encode("utf-8")

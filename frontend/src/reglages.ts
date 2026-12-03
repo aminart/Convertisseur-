@@ -7,7 +7,7 @@ export interface Reglages {
   options: Record<string, Valeurs>;
 }
 
-const CLE = "convertisseur.reglages";
+const CLE = "converthub.reglages";
 
 export function lireReglages(): Partial<Reglages> {
   try {

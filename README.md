@@ -1,4 +1,4 @@
-# Convertisseur
+# ConvertHub
 
 App de la suite Studio Dock qui met n'importe quel document au format qu'attendent les autres apps : SpecGen,
 Mapline, DocAnalyser, AuditErgo… Tout se fait sur le poste, **sans IA ni connexion** : le résultat ne dépend que du
@@ -71,8 +71,8 @@ start_dev.bat
 ## Contrat de Studio Dock
 
 ```
-Convertisseur.exe [--port 8150] [--no-browser] [--version]
-GET /health -> {"status": "ok", "app": "convertisseur", "name": "Convertisseur", "version": "x.y.z"}
+ConvertHub.exe [--port 8150] [--no-browser] [--version]
+GET /health -> {"status": "ok", "app": "converthub", "name": "ConvertHub", "version": "x.y.z"}
 ```
 
 Port réservé : **8150**. Port imposé déjà pris par une autre application : l'app s'arrête avec le code 2.
@@ -80,9 +80,9 @@ Port réservé : **8150**. Port imposé déjà pris par une autre application : 
 ## Ajouter l'app à Studio Dock
 
 1. Dans Studio Dock, **Préparer pour l'équipe › Applications**, ajoutez l'app avec la fiche de
-   `catalogue/convertisseur.json` (type « S'ouvre dans le navigateur », port 8150, icône `icone/app.svg`), ou
-   copiez cette entrée dans `catalogue.json` du dossier de l'équipe et `icone/app.svg` dans `icons/convertisseur.svg`.
-2. Déposez l'exe de la release dans le sous-dossier `apps/convertisseur/` du dossier de l'équipe.
+   `catalogue/converthub.json` (type « S'ouvre dans le navigateur », port 8150, icône `icone/app.svg`), ou
+   copiez cette entrée dans `catalogue.json` du dossier de l'équipe et `icone/app.svg` dans `icons/converthub.svg`.
+2. Déposez l'exe de la release dans le sous-dossier `apps/converthub/` du dossier de l'équipe.
 
 ## Fabriquer l'exe et publier
 
@@ -103,7 +103,7 @@ Publier : notez les changements dans `CHANGELOG.md` (« Non publié »), puis un
 | `backend/securite.py` | Protection de l'API locale (voir SECURITY.md). |
 | `backend/conversions/` | Le catalogue et les conversions. |
 | `frontend/` | Interface React + Tailwind avec Night Navy. |
-| `catalogue/convertisseur.json` | Fiche de l'app pour le catalogue de Studio Dock. |
+| `catalogue/converthub.json` | Fiche de l'app pour le catalogue de Studio Dock. |
 | `icone/` | Icône de l'app (SVG, petite version, `.ico`, `.icns`). |
 | `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |
 | `.github/workflows/` | Tests à chaque push ; release et exe à la fusion d'une nouvelle version. |

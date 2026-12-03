@@ -22,7 +22,7 @@ from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, Conver
 TAILLE_MAX = 200 * 1024 * 1024  # 200 Mo par fichier
 APERCU_MAX = 300_000  # caractères d'aperçu renvoyés à l'interface
 
-journal = logging.getLogger("convertisseur")
+journal = logging.getLogger("converthub")
 
 app = FastAPI(title=APP_NAME, version=VERSION)
 securite.proteger(app, APP_NAME)
