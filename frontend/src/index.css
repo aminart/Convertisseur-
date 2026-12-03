@@ -1,0 +1,27 @@
+/* Design system de la suite : jetons clair / sombre, en-tête commun, boutons, champs, cases à cocher */
+@import "night-navy/night-navy.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Aperçu d'un Markdown converti : titres, listes, tableaux et code, aux couleurs du thème */
+@layer components {
+  .apercu-md { @apply text-sm leading-relaxed text-ink-body; }
+  .apercu-md > :first-child { @apply mt-0; }
+  .apercu-md h1 { @apply mb-3 mt-6 text-xl font-bold text-ink; }
+  .apercu-md h2 { @apply mb-2 mt-5 text-[17px] font-bold text-ink; }
+  .apercu-md h3, .apercu-md h4 { @apply mb-2 mt-4 text-[15px] font-bold text-ink; }
+  .apercu-md p { @apply my-2; }
+  .apercu-md ul { @apply my-2 list-disc pl-6; }
+  .apercu-md ol { @apply my-2 list-decimal pl-6; }
+  .apercu-md a { @apply text-accent underline; }
+  .apercu-md blockquote { @apply my-2 border-l-4 border-line pl-3 text-ink-muted; }
+  .apercu-md code { @apply rounded bg-surface-3 px-1 font-mono text-[12.5px]; }
+  .apercu-md pre { @apply my-3 overflow-auto rounded border border-line bg-surface-2 p-3; }
+  .apercu-md pre code { @apply bg-transparent p-0; }
+  .apercu-md hr { @apply my-4 border-line; }
+  .apercu-md table, .apercu-tableau { @apply my-3 w-full border-collapse text-[13px]; }
+  .apercu-md th, .apercu-tableau th { @apply border border-line bg-surface-2 px-2 py-1 text-left font-bold text-ink; }
+  .apercu-md td, .apercu-tableau td { @apply border border-line px-2 py-1 align-top; }
+}

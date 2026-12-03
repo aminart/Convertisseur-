@@ -1,0 +1,195 @@
+"""Serveur de l'app : l'API sous /api, /health pour Studio Dock, et l'interface compilée pour tout le reste."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import logging
+import mimetypes
+import re
+import zipfile
+from pathlib import PurePath
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+import securite
+from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
+from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour
+
+TAILLE_MAX = 200 * 1024 * 1024  # 200 Mo par fichier
+APERCU_MAX = 300_000  # caractères d'aperçu renvoyés à l'interface
+
+journal = logging.getLogger("convertisseur")
+
+app = FastAPI(title=APP_NAME, version=VERSION)
+securite.proteger(app, APP_NAME)
+
+mimetypes.add_type("text/markdown", ".md")
+mimetypes.add_type("application/json", ".mapline")
+mimetypes.add_type("application/xml", ".drawio")
+mimetypes.add_type("image/webp", ".webp")
+
+
+class ErreurConversion(Exception):
+    """Un fichier qui ne se convertit pas : un message pour la personne, et le détail technique à part (repliable)."""
+
+    def __init__(self, message: str, technique: str | None = None) -> None:
+        super().__init__(message)
+        self.message, self.technique = message, technique
+
+
+@app.exception_handler(ErreurConversion)
+def _erreur_conversion(_: Request, exc: ErreurConversion) -> JSONResponse:
+    return JSONResponse({"detail": exc.message, "technique": exc.technique}, status_code=422)
+
+
+@app.get("/health")
+def sante() -> dict[str, str]:
+    """Contrat de Studio Dock : répond dès que le serveur tourne, avec l'identifiant de l'app."""
+    return {"status": "ok", "app": APP_ID, "name": APP_NAME, "version": VERSION}
+
+
+# --- Catalogue ----------------------------------------------------------------------------------------------
+
+@app.get("/api/conversions")
+def conversions() -> dict[str, object]:
+    """Les formats d'arrivée, leurs formats de départ et leurs options."""
+    return {
+        "sources": sorted(TOUTES_LES_SOURCES),
+        "taille_max": TAILLE_MAX,
+        "cibles": [
+            {
+                "id": c.id, "libelle": c.libelle, "extension": c.extension, "famille": c.famille,
+                "description": c.description, "pour": list(c.pour), "sources": sorted(c.sources),
+                "options": [
+                    {"id": o.id, "libelle": o.libelle, "type": o.type, "defaut": o.defaut, "aide": o.aide,
+                     "choix": [{"valeur": ch.valeur, "libelle": ch.libelle} for ch in o.choix]}
+                    for o in c.options
+                ],
+            }
+            for c in CIBLES
+        ],
+        "destinations": [
+            {"id": d.id, "nom": d.nom, "description": d.description, "preferences": list(d.preferences),
+             "tel_quel": sorted(d.tel_quel)}
+            for d in DESTINATIONS
+        ],
+    }
+
+
+def _extension(nom: str) -> str:
+    return PurePath(nom).suffix.lower()
+
+
+def _radical(nom: str) -> str:
+    """« schema.drawio.png » → « schema » ; caractères interdits dans un nom de fichier retirés."""
+    radical = PurePath(PurePath(nom).name).stem
+    radical = re.sub(r"\.(drawio|dio)$", "", radical, flags=re.IGNORECASE)
+    radical = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", radical).strip(" .")
+    return radical[:120] or "document"
+
+
+async def _lire(fichier: UploadFile) -> bytes:
+    contenu = await fichier.read(TAILLE_MAX + 1)
+    if len(contenu) > TAILLE_MAX:
+        raise HTTPException(status_code=413, detail=f"{fichier.filename} dépasse {TAILLE_MAX // (1024 * 1024)} Mo.")
+    return contenu
+
+
+@app.post("/api/analyser")
+async def analyser(fichier: UploadFile = File(...)) -> dict[str, object]:
+    """Les conversions possibles pour ce fichier (une image sans schéma draw.io n'a que les formats d'image)."""
+    nom = fichier.filename or "document"
+    extension = _extension(nom)
+    contenu = await _lire(fichier)
+    return {"nom": nom, "extension": extension, "cibles": [c.id for c in cibles_pour(extension, contenu)]}
+
+
+@app.post("/api/convertir")
+async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), options: str = Form("{}")) -> dict[str, object]:
+    nom = fichier.filename or "document"
+    extension = _extension(nom)
+    choisie = PAR_ID.get(cible)
+    if choisie is None:
+        raise HTTPException(status_code=404, detail=f"Conversion inconnue : {cible}.")
+    if extension not in choisie.sources:
+        acceptes = ", ".join(sorted(choisie.sources))
+        raise HTTPException(status_code=415, detail=f"{nom} : un fichier {extension or 'sans extension'} ne se convertit pas en {choisie.libelle}. Formats acceptés : {acceptes}.")
+    try:
+        brutes = json.loads(options or "{}")
+        if not isinstance(brutes, dict):
+            raise ValueError
+        lues = choisie.lire_options(brutes)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or "Options illisibles.") from exc
+
+    contenu = await _lire(fichier)
+    try:
+        resultat = choisie.convertir(contenu, extension, _radical(nom), lues)
+    except ConversionError as exc:
+        raise ErreurConversion(str(exc), getattr(exc, "technique", None)) from exc
+    except Exception as exc:  # fichier abîmé ou inattendu : message lisible, détail dans le journal (sans le contenu)
+        journal.exception("Conversion %s → %s impossible", extension, cible)
+        raise ErreurConversion("Ce fichier n'a pas pu être lu : il est peut-être abîmé, protégé par un mot de passe, "
+                               "ou d'un type inattendu.", f"{type(exc).__name__} : {exc}") from exc
+
+    apercu = resultat.apercu
+    return {
+        "fichiers": [
+            {"nom": n, "type": mimetypes.guess_type(n)[0] or "application/octet-stream", "taille": len(d),
+             "base64": base64.b64encode(d).decode("ascii")}
+            for n, d in resultat.fichiers
+        ],
+        "rapport": resultat.rapport,
+        "avertissements": resultat.avertissements,
+        "apercu": apercu[:APERCU_MAX] if apercu else None,
+        "apercu_tronque": bool(apercu and len(apercu) > APERCU_MAX),
+    }
+
+
+class FichierArchive(BaseModel):
+    nom: str
+    base64: str
+
+
+class DemandeArchive(BaseModel):
+    fichiers: list[FichierArchive] = Field(min_length=1)
+
+
+@app.post("/api/archive")
+def archive(demande: DemandeArchive) -> Response:
+    """Tous les fichiers convertis dans un seul .zip ; deux fichiers du même nom sont numérotés."""
+    tampon = io.BytesIO()
+    utilises: set[str] = set()
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in demande.fichiers:
+            base = PurePath(PurePath(f.nom.replace("\\", "/")).name)
+            nom, n = str(base) or "fichier", 1
+            while nom.lower() in utilises:
+                n += 1
+                nom = f"{base.stem}-{n}{base.suffix}"
+            utilises.add(nom.lower())
+            try:
+                zf.writestr(nom, base64.b64decode(f.base64, validate=True))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=f"{f.nom} : contenu illisible.") from exc
+    return Response(tampon.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="conversions.zip"'})
+
+
+# --- Interface compilée -------------------------------------------------------------------------------------
+
+_INTERFACE = dossier_interface()
+if (_INTERFACE / "index.html").is_file():
+    if (_INTERFACE / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=_INTERFACE / "assets"), name="assets")
+
+    @app.get("/{chemin:path}", include_in_schema=False)
+    def interface(chemin: str) -> FileResponse:
+        fichier = (_INTERFACE / chemin).resolve()
+        if chemin and fichier.is_file() and _INTERFACE.resolve() in fichier.parents:
+            return FileResponse(fichier)
+        return FileResponse(_INTERFACE / "index.html")

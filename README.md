@@ -1,0 +1,109 @@
+# Convertisseur
+
+App de la suite Studio Dock qui met n'importe quel document au format qu'attendent les autres apps : SpecGen,
+Mapline, DocAnalyser, AuditErgo… Tout se fait sur le poste, **sans IA ni connexion** : le résultat ne dépend que du
+fichier.
+
+Choisissez d'abord l'app où vous voulez utiliser vos fichiers (SpecGen, Mapline, DocAnalyser, AuditErgo) : chaque
+fichier déposé reçoit la conversion qui lui convient, ou reste tel quel s'il y est déjà lisible ; un lot mélangé se
+convertit en un clic. « Autre format » laisse choisir le format d'arrivée, et chaque fichier peut recevoir une autre
+conversion. Téléchargez ensuite les fichiers un par un, ou tout ce qu'il faut pour l'app dans un `.zip`. Les
+résultats s'affichent en aperçu (Markdown rendu avec ses schémas Mermaid, Flows et Arborescences dessinés, tableaux),
+et l'app retient vos réglages d'une fois sur l'autre.
+
+Pour ajouter une app de destination : une `Destination` dans `backend/conversions/__init__.py` (conversions
+préférées, extensions déjà lisibles telles quelles).
+
+## Conversions
+
+| Vers | Depuis | Pour |
+| --- | --- | --- |
+| **Markdown** `.md` | Word, PDF, PowerPoint, Excel, CSV, HTML, texte, schémas draw.io, projets Mapline | SpecGen, DocAnalyser |
+| **Projet Mapline** `.mapline` | Schémas draw.io (`.drawio`, `.dio`, `.xml`, `.drawio.png`, `.drawio.svg`) | Mapline |
+| **Schéma draw.io** `.drawio` | Projets Mapline (Flows, Arborescences) ; images exportées de draw.io avec le schéma | draw.io |
+| **Document Word** `.docx` | Markdown et tout ce qui se convertit en Markdown | Word |
+| **Page HTML** `.html` | Markdown et tout ce qui se convertit en Markdown (schémas Mermaid dessinés) | Navigateur |
+| **Classeur Excel** `.xlsx` | CSV, JSON | AuditErgo, Excel |
+| **CSV** `.csv` | Excel (un fichier par feuille), JSON, CSV (changer de séparateur) | DocAnalyser, Excel |
+| **JSON** `.json` | CSV, Excel | Outils, scripts |
+| **Images** `.png` `.jpg` `.webp` | PNG, JPEG, WebP, BMP, GIF, TIFF | SpecGen (captures), Word… |
+
+Le détail est dans l'app, page **Formats**.
+
+### draw.io → Mapline
+
+Portage du script `scripts/drawio-to-mapline.mjs` de Mapline, avec les mêmes règles et le même compte rendu :
+
+- **Flow** : chaque forme devient une carte placée sur la grille à peu près comme dans draw.io ; losange → Choix ;
+  ellipse, « Terminator » ou forme très arrondie → Début ou Fin selon ses flèches ; le reste → Activité. Les flèches
+  gardent texte, pointillé, couleur et côté de départ ou d'arrivée.
+- **Arborescence** : chaque ligne va de l'écran parent à l'écran enfant ; les formes sans ligne deviennent des écrans
+  globaux ; tous les écrans sont « À créer ».
+- Laissés de côté et signalés : textes seuls et conteneurs non reliés, flèches sans forme à un bout, images, tailles
+  et polices.
+
+Le sens inverse (Mapline → draw.io) dessine chaque Flow et chaque Arborescence sur une page draw.io ; le schéma
+obtenu se reconvertit en `.mapline` sans perte de structure.
+
+### Documents → Markdown
+
+Repris de SpecGen (`backend/markdown_converter.py`) : MarkItDown pour Word, PDF, PowerPoint et HTML (sans sa
+détection de type par IA, qui alourdirait l'exe), openpyxl pour Excel, conversion maison des schémas draw.io (graphe
+Mermaid + liste des relations) et des projets Mapline. Ajouts : CSV et Arborescences Mapline.
+
+## Lancer et développer
+
+Prérequis : Python 3.11 ou plus, Node.js 20 ou plus.
+
+```
+pip install -r requirements-dev.txt
+cd frontend && npm install && cd ..
+start_dev.bat
+```
+
+`start_dev.bat` lance le serveur Python et l'interface sur http://localhost:5173. Sur Mac ou Linux :
+`python backend/launcher.py --no-browser` dans un terminal, `cd frontend && npm run dev` dans un autre.
+
+- **Ajouter une conversion** : une `Cible` dans `backend/conversions/__init__.py` (formats de départ, options,
+  fonction), et ses tests. L'interface lit le catalogue sur `/api/conversions` : rien à changer côté React.
+- **Tests** : `python -m pytest` (dont le contrat de Studio Dock et la sécurité), `cd frontend && npm run build`.
+
+## Contrat de Studio Dock
+
+```
+Convertisseur.exe [--port 8150] [--no-browser] [--version]
+GET /health -> {"status": "ok", "app": "convertisseur", "name": "Convertisseur", "version": "x.y.z"}
+```
+
+Port réservé : **8150**. Port imposé déjà pris par une autre application : l'app s'arrête avec le code 2.
+
+## Ajouter l'app à Studio Dock
+
+1. Dans Studio Dock, **Préparer pour l'équipe › Applications**, ajoutez l'app avec la fiche de
+   `catalogue/convertisseur.json` (type « S'ouvre dans le navigateur », port 8150, icône `icone/app.svg`), ou
+   copiez cette entrée dans `catalogue.json` du dossier de l'équipe et `icone/app.svg` dans `icons/convertisseur.svg`.
+2. Déposez l'exe de la release dans le sous-dossier `apps/convertisseur/` du dossier de l'équipe.
+
+## Fabriquer l'exe et publier
+
+`build_exe.bat` (Windows) ou `build_exe_mac.sh` fabrique l'exe dans `dist/`. La recette `app.spec` embarque les
+bibliothèques de lecture des documents et laisse de côté Magika, onnxruntime, pandas et numpy.
+
+Publier : notez les changements dans `CHANGELOG.md` (« Non publié »), puis une PR « Version X.Y.Z » avec
+`python scripts/bump_version.py X.Y.Z`. Sa fusion sur `main` crée le tag, la release et l'exe Windows
+(workflow **Release**). Ne créez pas le tag ni la release à la main.
+
+## Contenu du dépôt
+
+| Fichier | Rôle |
+|---|---|
+| `backend/app_info.py` | Identité de l'app (id, nom, programme, port). |
+| `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. |
+| `backend/main.py` | Serveur : `/health`, `/api/conversions`, `/api/analyser`, `/api/convertir`, `/api/archive`, interface. |
+| `backend/securite.py` | Protection de l'API locale (voir SECURITY.md). |
+| `backend/conversions/` | Le catalogue et les conversions. |
+| `frontend/` | Interface React + Tailwind avec Night Navy. |
+| `catalogue/convertisseur.json` | Fiche de l'app pour le catalogue de Studio Dock. |
+| `icone/` | Icône de l'app (SVG, petite version, `.ico`, `.icns`). |
+| `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |
+| `.github/workflows/` | Tests à chaque push ; release et exe à la fusion d'une nouvelle version. |
