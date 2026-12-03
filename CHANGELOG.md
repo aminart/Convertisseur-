@@ -2,10 +2,12 @@
 
 ## [Non publié]
 
+## [0.1.0] — 2026-12-03
+
 ### Ajouté
 
-- Convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez le format d'arrivée (avec les
-  apps qui l'utilisent), téléchargez le résultat, un par un ou dans un .zip. Tout se fait sur le poste, sans IA.
+- Convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez l'app où les utiliser ou le
+  format d'arrivée, téléchargez le résultat, un par un ou dans un .zip. Tout se fait sur le poste, sans IA.
 - Schémas draw.io (.drawio, .xml, .drawio.png, .drawio.svg) en projets Mapline : chaque page devient un Flow, une
   Arborescence ou les deux, couleurs comprises, avec le compte rendu de ce qui a été laissé de côté. Mêmes règles
   que le script `drawio-to-mapline` de Mapline.
@@ -37,7 +39,3 @@
 
 - Une page web ouverte dans le navigateur ne peut pas se servir du Convertisseur : seules l'adresse 127.0.0.1
   (ou localhost) et l'interface de l'app sont acceptées.
-
-## [0.1.0]
-
-- Première version, créée depuis le modèle d'app de la suite Studio Dock.
