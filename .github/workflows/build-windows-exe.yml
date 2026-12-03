@@ -1,0 +1,103 @@
+name: Build Windows exe
+
+# Fabrique l'exe de l'app sur une machine Windows de GitHub :
+# - à la main (onglet Actions › Build Windows exe › Run workflow) : l'exe est disponible en artefact ;
+# - à chaque release (workflow Release, ou release publiée à la main) : l'exe et un zip sont joints à la release
+#   (<Programme>-X.Y.Z.exe, <Programme>-X.Y.Z-windows.zip). Le tag doit correspondre au fichier VERSION.
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  # Appelé par le workflow Release (release publiée automatiquement à la fusion d'une nouvelle version)
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Version et nom du programme
+        id: version
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          exe="$(cd backend && python -c 'from app_info import EXE_NAME; print(EXE_NAME)')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "exe=$exe" >> "$GITHUB_OUTPUT"
+          echo "$exe $version"
+          tag="${{ inputs.tag || github.event.release.tag_name }}"
+          if [ -n "$tag" ] && [ "$tag" != "v$version" ]; then
+            echo "::error::Le tag $tag ne correspond pas au fichier VERSION ($version). Lancer scripts/bump_version.py avant la release."
+            exit 1
+          fi
+
+      - name: Interface
+        run: |
+          cp icone/app.svg frontend/public/icone.svg
+          cd frontend
+          npm ci
+          npm run build
+
+      - name: Exécutable
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pyinstaller
+          pyinstaller --noconfirm app.spec
+
+      - name: Vérification (contrat de Studio Dock)
+        run: |
+          exe="dist/${{ steps.version.outputs.exe }}.exe"
+          "$exe" --port 8599 --no-browser &
+          for i in $(seq 60); do
+            if curl -sf http://127.0.0.1:8599/health > health.json; then
+              cat health.json; echo
+              grep -q '"version":"${{ steps.version.outputs.version }}"' health.json || { echo "::error::Version inattendue"; exit 1; }
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::L'exe ne répond pas sur /health"
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.exe }}-windows
+          path: dist/${{ steps.version.outputs.exe }}.exe
+          if-no-files-found: error
+
+      - name: Joindre l'exe et le zip à la release
+        if: inputs.tag != '' || github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          exe="${{ steps.version.outputs.exe }}"
+          version="${{ steps.version.outputs.version }}"
+          cp "dist/$exe.exe" "dist/$exe-$version.exe"
+          base="$exe-$version-windows"
+          mkdir -p "dist/zip/$base"
+          cp "dist/$exe.exe" CHANGELOG.md "dist/zip/$base/"
+          (cd dist/zip && python -m zipfile -c "../$base.zip" "$base")
+          gh release upload "${{ inputs.tag || github.event.release.tag_name }}" "dist/$exe-$version.exe" "dist/$base.zip" --clobber

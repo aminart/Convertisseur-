@@ -1,0 +1,232 @@
+"""Catalogue des conversions : pour chaque format d'arrivée, les formats de départ acceptés, les options et la fonction.
+
+Toutes les conversions se font sur ce poste, sans IA et sans connexion : le résultat ne dépend que du fichier.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .documents import markdown_to_docx, markdown_to_html
+from .drawio_fichier import NotADrawioFile, looks_like_drawio_image
+from .drawio_mapline import convert_to_bytes as drawio_to_mapline
+from .images import IMAGE_SOURCES, convert_image
+from .mapline_markdown import NotAMaplineFile
+from .tableurs import SEPARATEURS, csv_to_csv, csv_to_json, csv_to_xlsx, decode_text, json_to_csv, json_to_xlsx, xlsx_to_csv, xlsx_to_json
+from .vers_drawio import NotConvertible, extract_drawio, mapline_to_drawio
+from .vers_markdown import SUPPORTED_EXTENSIONS as MARKDOWN_SOURCES, convert_to_markdown
+
+# Erreurs attendues : le fichier ne convient pas. Leur message est montré tel quel.
+ConversionError = (NotADrawioFile, NotAMaplineFile, NotConvertible, ValueError)
+
+
+@dataclass
+class Resultat:
+    fichiers: list[tuple[str, bytes]]
+    rapport: list[str] = field(default_factory=list)
+    apercu: str | None = None  # texte affiché dans l'interface (Markdown, CSV, JSON)
+
+
+@dataclass(frozen=True)
+class Choix:
+    valeur: str
+    libelle: str
+
+
+@dataclass(frozen=True)
+class Option:
+    id: str
+    libelle: str
+    type: str  # "choix" ou "case"
+    defaut: Any
+    choix: tuple[Choix, ...] = ()
+    aide: str = ""
+
+
+@dataclass(frozen=True)
+class Cible:
+    id: str
+    libelle: str
+    extension: str
+    famille: str
+    description: str
+    pour: tuple[str, ...]
+    sources: frozenset[str]
+    convertir: Callable[[bytes, str, str, dict[str, Any]], Resultat]
+    options: tuple[Option, ...] = ()
+
+    def lire_options(self, brutes: dict[str, Any]) -> dict[str, Any]:
+        """Options reçues de l'interface, vérifiées ; les absentes prennent leur valeur par défaut."""
+        lues: dict[str, Any] = {}
+        for option in self.options:
+            valeur = brutes.get(option.id, option.defaut)
+            if option.type == "case":
+                valeur = bool(valeur)
+            elif valeur not in [c.valeur for c in option.choix]:
+                raise ValueError(f"Option « {option.libelle} » : valeur inconnue ({valeur}).")
+            lues[option.id] = valeur
+        return lues
+
+
+def _markdown_de(content: bytes, extension: str, stem: str) -> str:
+    if extension == ".md":
+        return decode_text(content)
+    return convert_to_markdown(content, extension, stem)
+
+
+def _en_markdown(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
+    texte = convert_to_markdown(content, extension, stem)
+    if not texte.strip() or texte.strip() == f"# {stem}":
+        raise ValueError("Aucun texte exploitable n'a été trouvé dans ce fichier.")
+    return Resultat([(f"{stem}.md", texte.encode("utf-8"))], apercu=texte)
+
+
+def _en_word(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
+    texte = _markdown_de(content, extension, stem)
+    if not texte.strip():
+        raise ValueError("Aucun texte exploitable n'a été trouvé dans ce fichier.")
+    return Resultat([(f"{stem}.docx", markdown_to_docx(texte, stem))])
+
+
+def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
+    texte = _markdown_de(content, extension, stem)
+    if not texte.strip():
+        raise ValueError("Aucun texte exploitable n'a été trouvé dans ce fichier.")
+    return Resultat([(f"{stem}.html", markdown_to_html(texte, stem))])
+
+
+def _en_mapline(content: bytes, extension: str, stem: str, options: dict[str, Any]) -> Resultat:
+    donnees, rapport = drawio_to_mapline(content, extension, stem, options["mode"], options["couleurs"])
+    return Resultat([(f"{stem}.mapline", donnees)], rapport)
+
+
+def _en_drawio(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
+    if extension in (".mapline", ".missionmap"):
+        donnees, rapport = mapline_to_drawio(content)
+        return Resultat([(f"{stem}.drawio", donnees)], rapport)
+    return Resultat([(f"{stem}.drawio", extract_drawio(content, extension))], ["Schéma draw.io extrait de l'image."])
+
+
+def _texte(fichiers: list[tuple[str, bytes]]) -> str:
+    return "\n\n".join((f"— {nom} —\n" if len(fichiers) > 1 else "") + donnees.decode("utf-8-sig") for nom, donnees in fichiers)
+
+
+def _en_excel(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
+    donnees = csv_to_xlsx(content, stem) if extension == ".csv" else json_to_xlsx(content)
+    return Resultat([(f"{stem}.xlsx", donnees)])
+
+
+def _en_csv(content: bytes, extension: str, stem: str, options: dict[str, Any]) -> Resultat:
+    separateur = SEPARATEURS[options["separateur"]]
+    if extension == ".xlsx":
+        fichiers = xlsx_to_csv(content, stem, separateur)
+    elif extension == ".json":
+        fichiers = json_to_csv(content, stem, separateur)
+    else:
+        fichiers = csv_to_csv(content, stem, separateur)
+    rapport = [f"{len(fichiers)} feuilles : un fichier CSV par feuille."] if len(fichiers) > 1 else []
+    return Resultat(fichiers, rapport, apercu=_texte(fichiers))
+
+
+def _en_json(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
+    donnees = xlsx_to_json(content) if extension == ".xlsx" else csv_to_json(content)
+    return Resultat([(f"{stem}.json", donnees)], apercu=donnees.decode("utf-8"))
+
+
+def _image(format_: str, extension: str) -> Callable[[bytes, str, str, dict[str, Any]], Resultat]:
+    def convertir(content: bytes, _ext: str, stem: str, options: dict[str, Any]) -> Resultat:
+        largeur = None if options["largeur"] == "originale" else int(options["largeur"])
+        return Resultat([(f"{stem}{extension}", convert_image(content, format_, largeur))])
+
+    return convertir
+
+
+_LARGEUR = Option("largeur", "Largeur maximale", "choix", "originale", (
+    Choix("originale", "Taille d'origine"), Choix("1920", "1920 px"), Choix("1280", "1280 px"), Choix("800", "800 px"),
+), "Réduit les grandes images (captures d'écran haute définition, photos).")
+
+_SEPARATEUR = Option("separateur", "Séparateur", "choix", "point-virgule", (
+    Choix("point-virgule", "Point-virgule (Excel en français)"), Choix("virgule", "Virgule"), Choix("tabulation", "Tabulation"),
+))
+
+_TABLEAUX = frozenset({".csv", ".xlsx", ".json"})
+
+CIBLES: tuple[Cible, ...] = (
+    Cible(
+        "markdown", "Markdown", ".md", "Documents",
+        "Texte structuré (titres, listes, tableaux, schémas Mermaid), le format que lisent les apps de la suite.",
+        ("SpecGen", "DocAnalyser"), frozenset(MARKDOWN_SOURCES - {".md"}), _en_markdown,
+    ),
+    Cible(
+        "mapline", "Projet Mapline", ".mapline", "Schémas",
+        "Chaque page draw.io devient un Flow ou une Arborescence, à ouvrir dans Mapline (Ouvrir un projet…).",
+        ("Mapline",), frozenset({".drawio", ".dio", ".xml", ".png", ".svg"}), _en_mapline,
+        (
+            Option("mode", "Chaque page devient", "choix", "flow", (
+                Choix("flow", "un Flow"), Choix("sitemap", "une Arborescence"), Choix("both", "un Flow et une Arborescence"),
+            ), "Flow : cartes et flèches d'un parcours. Arborescence : écrans rangés par niveau de navigation."),
+            Option("couleurs", "Reprendre les couleurs de draw.io", "case", True,
+                   aide="Fond, bordure et texte des formes, couleur des flèches."),
+        ),
+    ),
+    Cible(
+        "drawio", "Schéma draw.io", ".drawio", "Schémas",
+        "Les Flows et Arborescences d'un projet Mapline en pages draw.io, ou le schéma caché dans une image exportée de draw.io.",
+        ("draw.io",), frozenset({".mapline", ".missionmap", ".png", ".svg"}), _en_drawio,
+    ),
+    Cible(
+        "docx", "Document Word", ".docx", "Documents",
+        "Un document Word mis en forme (titres, listes, tableaux), à partager ou à reprendre.",
+        ("Word",), frozenset((MARKDOWN_SOURCES | {".md"}) - {".docx"}), _en_word,
+    ),
+    Cible(
+        "html", "Page HTML", ".html", "Documents",
+        "Une page web autonome, lisible dans n'importe quel navigateur, avec les schémas Mermaid dessinés.",
+        ("Navigateur",), frozenset((MARKDOWN_SOURCES | {".md"}) - {".html", ".htm"}), _en_html,
+    ),
+    Cible(
+        "xlsx", "Classeur Excel", ".xlsx", "Tableaux",
+        "Un classeur avec en-tête en gras et colonnes ajustées ; les nombres restent des nombres.",
+        ("AuditErgo", "Excel"), frozenset({".csv", ".json"}), _en_excel,
+    ),
+    Cible(
+        "csv", "CSV", ".csv", "Tableaux",
+        "Texte tabulé en UTF-8, ouvert sans accents abîmés par Excel ; un fichier par feuille.",
+        ("DocAnalyser", "Excel"), _TABLEAUX, _en_csv, (_SEPARATEUR,),
+    ),
+    Cible(
+        "json", "JSON", ".json", "Tableaux",
+        "Une liste d'objets (une ligne = un objet, une colonne = une clé), pour les outils et les scripts.",
+        (), frozenset({".csv", ".xlsx"}), _en_json,
+    ),
+    Cible(
+        "png", "Image PNG", ".png", "Images",
+        "Sans perte, transparence gardée : le bon format pour les captures d'écran.",
+        ("SpecGen",), frozenset(IMAGE_SOURCES - {".png"}), _image("png", ".png"), (_LARGEUR,),
+    ),
+    Cible(
+        "jpeg", "Image JPEG", ".jpg", "Images",
+        "Plus léger pour les photos ; la transparence est remplacée par du blanc.",
+        ("Word", "PowerPoint"), frozenset(IMAGE_SOURCES - {".jpg", ".jpeg"}), _image("jpeg", ".jpg"), (_LARGEUR,),
+    ),
+    Cible(
+        "webp", "Image WebP", ".webp", "Images",
+        "Format web léger, transparence gardée.",
+        ("Navigateur",), frozenset(IMAGE_SOURCES - {".webp"}), _image("webp", ".webp"), (_LARGEUR,),
+    ),
+)
+
+PAR_ID = {c.id: c for c in CIBLES}
+TOUTES_LES_SOURCES = frozenset().union(*(c.sources for c in CIBLES))
+
+
+# Ces cibles ne lisent un PNG ou un SVG que s'il contient un schéma draw.io
+_VIA_DRAWIO = {"markdown", "mapline", "drawio", "docx", "html"}
+
+
+def cibles_pour(extension: str, content: bytes | None = None) -> list[Cible]:
+    """Les conversions possibles pour un fichier ; avec son contenu, une image sans schéma draw.io n'a que les images."""
+    cibles = [c for c in CIBLES if extension in c.sources]
+    if content is not None and extension in (".png", ".svg") and not looks_like_drawio_image(content, extension):
+        cibles = [c for c in cibles if c.id not in _VIA_DRAWIO]
+    return cibles

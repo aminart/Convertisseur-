@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Convertisseur</title>
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFB199"/>
+      <stop offset="0.55" stop-color="#E8664A"/>
+      <stop offset="1" stop-color="#9C3320"/>
+    </linearGradient>
+    <linearGradient id="ambre" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD08A"/>
+      <stop offset="1" stop-color="#F0B35B"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#fond)"/>
+  <rect x="190" y="88" width="250" height="310" rx="44" fill="#FFFFFF"/>
+  <circle cx="176" cy="356" r="118" fill="url(#ambre)"/>
+  <path d="M118 326 H226 M196 294 L230 326 L196 358" fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M234 392 H130" fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+</svg>
