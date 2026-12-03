@@ -29,17 +29,43 @@ def test_convertir_drawio_en_mapline(client):
     assert data["fichiers"][0]["nom"] == "mon schéma.mapline"
     projet = json.loads(base64.b64decode(data["fichiers"][0]["base64"]))
     assert [d["kind"] for d in projet["docs"]] == ["flow", "sitemap"]
-    assert data["rapport"][0].startswith("Page « Parcours » → Flow : 2 cartes, 1 flèches")
+    assert data["rapport"] == ["Page « Parcours » : un Flow de 2 cartes et 1 flèche et une Arborescence de 2 écrans."]
+    assert data["avertissements"] == []
 
 
 def test_erreurs_lisibles(client):
     r = client.post("/api/convertir", files={"fichier": ("a.pdf", b"x")}, data={"cible": "mapline"})
     assert r.status_code == 415 and "ne se convertit pas en Projet Mapline" in r.json()["detail"]
     r = client.post("/api/convertir", files={"fichier": ("a.drawio", b"pas du xml")}, data={"cible": "mapline"})
-    assert r.status_code == 422 and r.json()["detail"].startswith("a.drawio : Schéma draw.io illisible")
+    assert r.status_code == 422 and r.json()["detail"].startswith("Ce schéma draw.io est abîmé ou incomplet")
+    assert "syntax error" in r.json()["technique"]
     r = client.post("/api/convertir", files={"fichier": ("a.drawio", DRAWIO)}, data={"cible": "mapline", "options": "[]"})
     assert r.status_code == 422
     assert client.post("/api/convertir", files={"fichier": ("a.drawio", DRAWIO)}, data={"cible": "inconnue"}).status_code == 404
+
+
+def test_catalogue_des_destinations(client):
+    data = client.get("/api/conversions").json()
+    specgen = next(d for d in data["destinations"] if d["id"] == "specgen")
+    assert specgen["preferences"] == ["markdown", "png"] and ".json" in specgen["tel_quel"]
+    assert all(c in [x["id"] for x in data["cibles"]] for d in data["destinations"] for c in d["preferences"])
+
+
+def test_avertissements_mapline_en_phrases(client):
+    from test_drawio_mapline import FLOWCHART, file
+
+    r = client.post("/api/convertir", files={"fichier": ("p.drawio", file([("Parcours", FLOWCHART)]).encode())}, data={"cible": "mapline"}).json()
+    assert r["rapport"] == ["Page « Parcours » : un Flow de 6 cartes et 6 flèches."]
+    assert r["avertissements"] == [
+        "Page « Parcours » : 1 flèche n’était reliée à aucune forme à un bout : elle n’a pas été reprise.",
+        "Page « Parcours » : textes seuls et cadres reliés à rien, laissés de côté : « Légende ».",
+    ]
+
+
+def test_fichier_inattendu_message_lisible(client):
+    r = client.post("/api/convertir", files={"fichier": ("a.docx", b"pas un docx")}, data={"cible": "markdown"})
+    assert r.status_code == 422 and r.json()["detail"].startswith("Ce fichier n'a pas pu être lu")
+    assert r.json()["technique"]
 
 
 def test_nom_de_fichier_nettoye(client):

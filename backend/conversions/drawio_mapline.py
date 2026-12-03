@@ -471,18 +471,29 @@ def _count(screens: list[dict[str, Any]]) -> int:
 
 
 def convert(content: bytes, extension: str, title: str = "", mode: Mode = "flow", colors: bool = True) -> tuple[dict[str, Any], list[str]]:
-    """Un fichier draw.io entier en projet Mapline ; le rapport dit ce que chaque page a donné."""
+    """Un fichier draw.io entier en projet Mapline ; le rapport dit ce que chaque page a donné (mêmes messages que
+    le script de Mapline)."""
+    project, report, _ = convert_with_pages(content, extension, title, mode, colors)
+    return project, report
+
+
+def convert_with_pages(content: bytes, extension: str, title: str = "", mode: Mode = "flow", colors: bool = True) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+    """Comme convert, avec en plus le détail de chaque page (pour des messages rédigés autrement dans l'interface)."""
     if mode not in ("flow", "sitemap", "both"):
         raise ValueError(f"Type de document inconnu : {mode}.")
     models = read_models(content, extension)
     docs: list[dict[str, Any]] = []
     report: list[str] = []
+    pages: list[dict[str, Any]] = []
     many = len(models) > 1
     for page_name, model in models:
         name = "" if not many and default_page_name(page_name) else page_name
         shown = name or "unique"
         graph = page_graph(model)
+        page: dict[str, Any] = {"name": name, "dangling": graph.dangling, "skipped": list(graph.skipped)}
+        pages.append(page)
         if not graph.nodes:
+            page["empty"] = True
             report.append(f"Page « {shown} » : aucune forme, ignorée.")
             continue
         notes = []
@@ -495,17 +506,19 @@ def convert(content: bytes, extension: str, title: str = "", mode: Mode = "flow"
         if mode in ("flow", "both"):
             flow = to_flow(graph, colors)
             docs.append({"id": uid(), "kind": "flow", "name": name, "flow": flow})
+            page["flow"] = {"cards": len(flow["nodes"]), "links": len(flow["links"])}
             report.append(f"Page « {shown} » → Flow : {len(flow['nodes'])} cartes, {len(flow['links'])} flèches{suffix}.")
         if mode in ("sitemap", "both"):
             sitemap = to_sitemap(graph)
             docs.append({"id": uid(), "kind": "sitemap", "name": name, "sitemap": sitemap})
+            page["sitemap"] = {"screens": _count(sitemap["roots"]), "globals": len(sitemap["globals"])}
             report.append(f"Page « {shown} » → Arborescence : {_count(sitemap['roots'])} écrans dans l'arbre, "
                           f"{len(sitemap['globals'])} écran(s) global(aux){suffix}.")
     if not docs:
         raise ValueError("Aucune page avec des formes : rien à convertir.")
-    return {"version": 2, "title": title, "docs": docs}, report
+    return {"version": 2, "title": title, "docs": docs}, report, pages
 
 
-def convert_to_bytes(content: bytes, extension: str, title: str = "", mode: Mode = "flow", colors: bool = True) -> tuple[bytes, list[str]]:
-    project, report = convert(content, extension, title, mode, colors)
-    return json.dumps(project, ensure_ascii=False, indent=2).encode("utf-8"), report
+def convert_to_bytes(content: bytes, extension: str, title: str = "", mode: Mode = "flow", colors: bool = True) -> tuple[bytes, list[dict[str, Any]]]:
+    project, _, pages = convert_with_pages(content, extension, title, mode, colors)
+    return json.dumps(project, ensure_ascii=False, indent=2).encode("utf-8"), pages

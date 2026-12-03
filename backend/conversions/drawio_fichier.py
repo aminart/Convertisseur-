@@ -16,7 +16,11 @@ IMAGE_EXTENSIONS = {".png", ".svg"}
 
 
 class NotADrawioFile(ValueError):
-    pass
+    """Le fichier ne convient pas : le message s'adresse à la personne, `technique` garde le détail (repliable)."""
+
+    def __init__(self, message: str, technique: str | None = None) -> None:
+        super().__init__(message)
+        self.technique = technique
 
 
 def _xml_from_png(content: bytes) -> str:
@@ -26,7 +30,7 @@ def _xml_from_png(content: bytes) -> str:
         with Image.open(io.BytesIO(content)) as image:
             text_chunks = getattr(image, "text", {}) or {}
     except OSError as exc:
-        raise NotADrawioFile("Image PNG illisible.") from exc
+        raise NotADrawioFile("Cette image est abîmée ou n'est pas un vrai fichier PNG.", str(exc)) from exc
     value = text_chunks.get("mxfile")
     if not value:
         raise NotADrawioFile("Cette image ne contient pas de schéma draw.io (exportez-la depuis draw.io en cochant « Inclure une copie du schéma »).")
@@ -37,7 +41,7 @@ def _xml_from_svg(content: bytes) -> str:
     try:
         root = ElementTree.fromstring(content)
     except ElementTree.ParseError as exc:
-        raise NotADrawioFile(f"SVG illisible ({exc}).") from exc
+        raise NotADrawioFile("Ce fichier SVG est abîmé ou incomplet.", str(exc)) from exc
     # The XML parser already decodes the attribute: no second unescaping.
     embedded = (root.get("content") or "").strip()
     if embedded and not embedded.startswith("<"):
@@ -87,7 +91,8 @@ def graph_models(xml_text: str) -> list[tuple[str, ElementTree.Element]]:
     except NotADrawioFile:
         raise
     except (ElementTree.ParseError, zlib.error, ValueError) as exc:
-        raise NotADrawioFile(f"Schéma draw.io illisible ({exc}).") from exc
+        raise NotADrawioFile("Ce schéma draw.io est abîmé ou incomplet : ouvrez-le dans draw.io, enregistrez-le à nouveau, "
+                             "puis réessayez.", str(exc)) from exc
     if not models:
         raise NotADrawioFile("Aucune page trouvée dans ce schéma draw.io.")
     return models

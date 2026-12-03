@@ -100,7 +100,7 @@ def test_api_accepts_mapline(client):
 def test_api_invalid_mapline_is_422(client):
     response = client.post("/api/convertir", files={"fichier": ("vide.mapline", b"", "application/json")}, data={"cible": "markdown"})
     assert response.status_code == 422
-    assert "vide.mapline" in response.json()["detail"]
+    assert response.json()["detail"] == "Ce fichier n'est pas un projet Mapline valide (JSON illisible)."
 
 
 def test_sitemap_markdown():

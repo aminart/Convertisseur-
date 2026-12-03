@@ -23,7 +23,8 @@ ConversionError = (NotADrawioFile, NotAMaplineFile, NotConvertible, ValueError)
 @dataclass
 class Resultat:
     fichiers: list[tuple[str, bytes]]
-    rapport: list[str] = field(default_factory=list)
+    rapport: list[str] = field(default_factory=list)  # ce que la conversion a donné
+    avertissements: list[str] = field(default_factory=list)  # ce qui a été laissé de côté
     apercu: str | None = None  # texte affiché dans l'interface (Markdown, CSV, JSON)
 
 
@@ -95,15 +96,47 @@ def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Re
     return Resultat([(f"{stem}.html", markdown_to_html(texte, stem))])
 
 
+def _n(nombre: int, un: str, plusieurs: str) -> str:
+    return f"{nombre} {un if nombre == 1 else plusieurs}"
+
+
+def _messages_mapline(pages: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """Ce que chaque page draw.io a donné, et ce qui a été laissé de côté, en phrases simples."""
+    rapport, avertissements = [], []
+    for page in pages:
+        prefixe = f"Page « {page['name']} » : " if page["name"] else ""
+        if page.get("empty"):
+            avertissements.append(f"{prefixe or 'Une page : '}aucune forme, elle n'a pas été reprise.")
+            continue
+        parties = []
+        if "flow" in page:
+            parties.append(f"un Flow de {_n(page['flow']['cards'], 'carte', 'cartes')} et {_n(page['flow']['links'], 'flèche', 'flèches')}")
+        if "sitemap" in page:
+            arbre = f"une Arborescence de {_n(page['sitemap']['screens'], 'écran', 'écrans')}"
+            if page["sitemap"]["globals"]:
+                arbre += f" (+ {_n(page['sitemap']['globals'], 'écran accessible', 'écrans accessibles')} partout)"
+            parties.append(arbre)
+        rapport.append(f"{prefixe}{' et '.join(parties)}." if prefixe else f"{' et '.join(parties)[0].upper()}{' et '.join(parties)[1:]}.")
+        if page["dangling"]:
+            n = page["dangling"]
+            avertissements.append(f"{prefixe}{_n(n, 'flèche n’était reliée', 'flèches n’étaient reliées')} à aucune forme à un bout : "
+                                  f"{'elle n’a' if n == 1 else 'elles n’ont'} pas été reprise{'s' if n > 1 else ''}.")
+        if page["skipped"]:
+            liste = ", ".join(f"« {t} »" for t in page["skipped"][:5]) + ("…" if len(page["skipped"]) > 5 else "")
+            avertissements.append(f"{prefixe}textes seuls et cadres reliés à rien, laissés de côté : {liste}.")
+    return rapport, avertissements
+
+
 def _en_mapline(content: bytes, extension: str, stem: str, options: dict[str, Any]) -> Resultat:
-    donnees, rapport = drawio_to_mapline(content, extension, stem, options["mode"], options["couleurs"])
-    return Resultat([(f"{stem}.mapline", donnees)], rapport)
+    donnees, pages = drawio_to_mapline(content, extension, stem, options["mode"], options["couleurs"])
+    rapport, avertissements = _messages_mapline(pages)
+    return Resultat([(f"{stem}.mapline", donnees)], rapport, avertissements)
 
 
 def _en_drawio(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
     if extension in (".mapline", ".missionmap"):
-        donnees, rapport = mapline_to_drawio(content)
-        return Resultat([(f"{stem}.drawio", donnees)], rapport)
+        donnees, rapport, ignores = mapline_to_drawio(content)
+        return Resultat([(f"{stem}.drawio", donnees)], rapport, ignores)
     return Resultat([(f"{stem}.drawio", extract_drawio(content, extension))], ["Schéma draw.io extrait de l'image."])
 
 
@@ -217,6 +250,28 @@ CIBLES: tuple[Cible, ...] = (
 )
 
 PAR_ID = {c.id: c for c in CIBLES}
+
+
+@dataclass(frozen=True)
+class Destination:
+    """Une app de la suite : ce qu'elle lit telle quelle, et vers quoi convertir le reste (par ordre de préférence)."""
+    id: str
+    nom: str
+    description: str
+    preferences: tuple[str, ...]
+    tel_quel: frozenset[str]
+
+
+DESTINATIONS: tuple[Destination, ...] = (
+    Destination("specgen", "SpecGen", "Documents et schémas en Markdown ; les maquettes JSON et les captures restent telles quelles.",
+                ("markdown", "png"), frozenset({".md", ".json", ".png", ".jpg", ".jpeg"})),
+    Destination("mapline", "Mapline", "Schémas draw.io en projets Mapline : Flows ou Arborescences.",
+                ("mapline",), frozenset({".mapline", ".missionmap"})),
+    Destination("docanalyser", "DocAnalyser", "Ce que DocAnalyser ne lit pas directement (schémas, Mapline, Excel, texte) passe en Markdown.",
+                ("markdown",), frozenset({".pdf", ".docx", ".pptx", ".html", ".htm", ".md", ".csv", ".json"})),
+    Destination("auditergo", "AuditErgo", "Tableaux CSV et JSON en classeur Excel, le format des fichiers d'audit.",
+                ("xlsx",), frozenset({".xlsx"})),
+)
 TOUTES_LES_SOURCES = frozenset().union(*(c.sources for c in CIBLES))
 
 

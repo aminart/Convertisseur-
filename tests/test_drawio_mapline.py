@@ -164,8 +164,8 @@ def test_aller_retour_flow_et_arborescence():
         edge("1y", "h", "b", "Parcourir"),
     ])
     aller, _ = run(file([("Site", m), ("Parcours", FLOWCHART)]), mode="both")
-    drawio, rapport = mapline_to_drawio(json.dumps(aller).encode())
-    assert len(rapport) == 4 and "pas d'équivalent" not in " ".join(rapport)
+    drawio, rapport, ignores = mapline_to_drawio(json.dumps(aller).encode())
+    assert len(rapport) == 4 and ignores == []
     retour, _ = convert(drawio, ".drawio", mode="both")
 
     def flow_shape(f):
@@ -189,9 +189,9 @@ def test_aller_retour_flow_et_arborescence():
 def test_mapline_sans_flow_ni_arborescence(tmp_path):
     from conftest import FIXTURES
 
-    drawio, rapport = mapline_to_drawio((FIXTURES / "reservation.mapline").read_bytes())
+    drawio, rapport, ignores = mapline_to_drawio((FIXTURES / "reservation.mapline").read_bytes())
     assert b"<mxfile" in drawio
-    assert any("Carte d'expérience" in r and "ignoré" in r for r in rapport)
+    assert any("Carte d'expérience" in r and "non repris" in r for r in ignores)
     with pytest.raises(NotConvertible, match="ni Flow ni Arborescence"):
         mapline_to_drawio((FIXTURES / "projet-v0.9.missionmap").read_bytes())
     with pytest.raises(NotConvertible):

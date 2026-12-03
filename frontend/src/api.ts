@@ -25,10 +25,19 @@ export interface Cible {
   options: Option[];
 }
 
+export interface Destination {
+  id: string;
+  nom: string;
+  description: string;
+  preferences: string[];
+  tel_quel: string[];
+}
+
 export interface Catalogue {
   sources: string[];
   taille_max: number;
   cibles: Cible[];
+  destinations: Destination[];
 }
 
 export interface FichierConverti {
@@ -41,16 +50,25 @@ export interface FichierConverti {
 export interface Resultat {
   fichiers: FichierConverti[];
   rapport: string[];
+  avertissements: string[];
   apercu: string | null;
   apercu_tronque: boolean;
 }
 
 export type Valeurs = Record<string, string | boolean>;
 
+/** Erreur renvoyée par le serveur : un message pour la personne, et le détail technique à part. */
+export class ErreurApi extends Error {
+  constructor(message: string, readonly technique: string | null = null) {
+    super(message);
+  }
+}
+
 async function lire<T>(reponse: Response, repli: string): Promise<T> {
   const donnees = await reponse.json().catch(() => ({}));
   if (!reponse.ok) {
-    throw new Error(typeof donnees.detail === "string" ? donnees.detail : repli);
+    throw new ErreurApi(typeof donnees.detail === "string" ? donnees.detail : repli,
+      typeof donnees.technique === "string" ? donnees.technique : null);
   }
   return donnees as T;
 }
@@ -93,14 +111,14 @@ export function blobDe(f: FichierConverti): Blob {
 
 export const telecharger = (f: FichierConverti): void => enregistrer(blobDe(f), f.nom);
 
-export async function telechargerTout(fichiers: FichierConverti[]): Promise<void> {
+export async function telechargerTout(fichiers: FichierConverti[], nom = "conversions.zip"): Promise<void> {
   const r = await fetch("/api/archive", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fichiers: fichiers.map((f) => ({ nom: f.nom, base64: f.base64 })) }),
   });
   if (!r.ok) throw new Error("Archive impossible.");
-  enregistrer(await r.blob(), "conversions.zip");
+  enregistrer(await r.blob(), nom);
 }
 
 export const extensionDe = (nom: string): string => {
@@ -110,3 +128,18 @@ export const extensionDe = (nom: string): string => {
 
 export const taille = (octets: number): string =>
   octets < 1024 ? `${octets} o` : octets < 1024 * 1024 ? `${Math.round(octets / 1024)} Ko` : `${(octets / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`;
+
+/** Un fichier déposé, tel quel, au format des fichiers convertis (pour l'archive). */
+export async function fichierTelQuel(fichier: File): Promise<FichierConverti> {
+  const octets = new Uint8Array(await fichier.arrayBuffer());
+  let binaire = "";
+  for (let i = 0; i < octets.length; i += 0x8000) binaire += String.fromCharCode(...octets.subarray(i, i + 0x8000));
+  return { nom: fichier.name, type: fichier.type || "application/octet-stream", taille: fichier.size, base64: btoa(binaire) };
+}
+
+export function texteDe(f: FichierConverti): string {
+  const binaire = atob(f.base64);
+  const octets = new Uint8Array(binaire.length);
+  for (let i = 0; i < binaire.length; i++) octets[i] = binaire.charCodeAt(i);
+  return new TextDecoder("utf-8").decode(octets).replace(/^\uFEFF/, "");
+}

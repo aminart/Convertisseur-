@@ -10,14 +10,14 @@ import re
 import zipfile
 from pathlib import PurePath
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import securite
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
-from conversions import CIBLES, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour
+from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour
 
 TAILLE_MAX = 200 * 1024 * 1024  # 200 Mo par fichier
 APERCU_MAX = 300_000  # caractères d'aperçu renvoyés à l'interface
@@ -31,6 +31,19 @@ mimetypes.add_type("text/markdown", ".md")
 mimetypes.add_type("application/json", ".mapline")
 mimetypes.add_type("application/xml", ".drawio")
 mimetypes.add_type("image/webp", ".webp")
+
+
+class ErreurConversion(Exception):
+    """Un fichier qui ne se convertit pas : un message pour la personne, et le détail technique à part (repliable)."""
+
+    def __init__(self, message: str, technique: str | None = None) -> None:
+        super().__init__(message)
+        self.message, self.technique = message, technique
+
+
+@app.exception_handler(ErreurConversion)
+def _erreur_conversion(_: Request, exc: ErreurConversion) -> JSONResponse:
+    return JSONResponse({"detail": exc.message, "technique": exc.technique}, status_code=422)
 
 
 @app.get("/health")
@@ -58,6 +71,11 @@ def conversions() -> dict[str, object]:
                 ],
             }
             for c in CIBLES
+        ],
+        "destinations": [
+            {"id": d.id, "nom": d.nom, "description": d.description, "preferences": list(d.preferences),
+             "tel_quel": sorted(d.tel_quel)}
+            for d in DESTINATIONS
         ],
     }
 
@@ -112,10 +130,11 @@ async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), opt
     try:
         resultat = choisie.convertir(contenu, extension, _radical(nom), lues)
     except ConversionError as exc:
-        raise HTTPException(status_code=422, detail=f"{nom} : {exc}") from exc
+        raise ErreurConversion(str(exc), getattr(exc, "technique", None)) from exc
     except Exception as exc:  # fichier abîmé ou inattendu : message lisible, détail dans le journal (sans le contenu)
         journal.exception("Conversion %s → %s impossible", extension, cible)
-        raise HTTPException(status_code=422, detail=f"Conversion impossible de {nom} : {exc}") from exc
+        raise ErreurConversion("Ce fichier n'a pas pu être lu : il est peut-être abîmé, protégé par un mot de passe, "
+                               "ou d'un type inattendu.", f"{type(exc).__name__} : {exc}") from exc
 
     apercu = resultat.apercu
     return {
@@ -125,6 +144,7 @@ async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), opt
             for n, d in resultat.fichiers
         ],
         "rapport": resultat.rapport,
+        "avertissements": resultat.avertissements,
         "apercu": apercu[:APERCU_MAX] if apercu else None,
         "apercu_tronque": bool(apercu and len(apercu) > APERCU_MAX),
     }

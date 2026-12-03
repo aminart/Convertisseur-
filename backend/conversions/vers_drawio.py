@@ -150,7 +150,8 @@ def _sitemap_page(name: str, sitemap: dict[str, Any], number: int) -> _Page:
     return page
 
 
-def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str]]:
+def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str], list[str]]:
+    """Le schéma, ce que chaque document a donné, et les documents laissés de côté."""
     try:
         raw = json.loads(content.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -160,6 +161,7 @@ def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str]]:
     docs = raw.get("docs") if isinstance(raw.get("docs"), list) else [{"kind": "mission-map"}]
     mxfile = ElementTree.Element("mxfile", host="Convertisseur", type="device")
     report: list[str] = []
+    ignored: list[str] = []
     names = {"mission-map": "Carte d'expérience", "persona": "Fiche persona", "persona-links": "Liens personas"}
     for index, doc in enumerate(d for d in docs if isinstance(d, dict)):
         kind = doc.get("kind")
@@ -168,17 +170,24 @@ def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str]]:
             page = _flow_page(name or f"Flow {index + 1}", doc["flow"], len(mxfile) + 1)
             mxfile.append(page.diagram)
             n = sum(1 for c in page.root if c.get("vertex") == "1")
-            report.append(f"Flow « {name or 'sans nom'} » → page draw.io : {n} formes, {sum(1 for c in page.root if c.get('edge') == '1')} flèches.")
+            e = sum(1 for c in page.root if c.get("edge") == "1")
+            report.append(f"Flow « {name or 'sans nom'} » : une page draw.io de {_n(n, 'forme', 'formes')} et {_n(e, 'flèche', 'flèches')}.")
         elif kind == "sitemap" and isinstance(doc.get("sitemap"), dict):
             page = _sitemap_page(name or f"Arborescence {index + 1}", doc["sitemap"], len(mxfile) + 1)
             mxfile.append(page.diagram)
-            report.append(f"Arborescence « {name or 'sans nom'} » → page draw.io : {sum(1 for c in page.root if c.get('vertex') == '1')} écrans.")
+            n = sum(1 for c in page.root if c.get("vertex") == "1")
+            report.append(f"Arborescence « {name or 'sans nom'} » : une page draw.io de {_n(n, 'écran', 'écrans')}.")
         else:
-            report.append(f"{names.get(kind, 'Document')} « {name or 'sans nom'} » : pas d'équivalent dans draw.io, ignoré (convertissez le projet en Markdown ou en Word pour le garder).")
+            ignored.append(f"{names.get(kind, 'Document')} « {name or 'sans nom'} » : pas d'équivalent dans draw.io, non repris. "
+                           "Pour le garder, convertissez le projet en Markdown ou en Word.")
     if not len(mxfile):
         raise NotConvertible("Ce projet ne contient ni Flow ni Arborescence : rien à dessiner dans draw.io.")
     ElementTree.indent(mxfile)
-    return ElementTree.tostring(mxfile, encoding="unicode").encode("utf-8"), report
+    return ElementTree.tostring(mxfile, encoding="unicode").encode("utf-8"), report, ignored
+
+
+def _n(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
 
 
 def extract_drawio(content: bytes, extension: str) -> bytes:

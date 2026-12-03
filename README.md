@@ -4,8 +4,15 @@ App de la suite Studio Dock qui met n'importe quel document au format qu'attende
 Mapline, DocAnalyser, AuditErgo… Tout se fait sur le poste, **sans IA ni connexion** : le résultat ne dépend que du
 fichier.
 
-Déposez des fichiers, choisissez le format d'arrivée (chaque format indique les apps qui l'utilisent), réglez ses
-options, puis téléchargez les fichiers convertis, un par un ou dans un `.zip`.
+Choisissez d'abord l'app où vous voulez utiliser vos fichiers (SpecGen, Mapline, DocAnalyser, AuditErgo) : chaque
+fichier déposé reçoit la conversion qui lui convient, ou reste tel quel s'il y est déjà lisible ; un lot mélangé se
+convertit en un clic. « Autre format » laisse choisir le format d'arrivée, et chaque fichier peut recevoir une autre
+conversion. Téléchargez ensuite les fichiers un par un, ou tout ce qu'il faut pour l'app dans un `.zip`. Les
+résultats s'affichent en aperçu (Markdown rendu avec ses schémas Mermaid, Flows et Arborescences dessinés, tableaux),
+et l'app retient vos réglages d'une fois sur l'autre.
+
+Pour ajouter une app de destination : une `Destination` dans `backend/conversions/__init__.py` (conversions
+préférées, extensions déjà lisibles telles quelles).
 
 ## Conversions
 

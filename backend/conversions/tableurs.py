@@ -198,7 +198,9 @@ def json_tables(content: bytes) -> list[tuple[str, list[list[Any]]]]:
     try:
         data = json.loads(decode_text(content))
     except json.JSONDecodeError as exc:
-        raise ValueError(f"JSON illisible (ligne {exc.lineno}, colonne {exc.colno}).") from exc
+        erreur = ValueError(f"Ce fichier JSON contient une erreur de syntaxe, ligne {exc.lineno}.")
+        erreur.technique = f"{exc.msg} (ligne {exc.lineno}, colonne {exc.colno})"  # type: ignore[attr-defined]
+        raise erreur from exc
 
     def table(items: list[Any]) -> list[list[Any]] | None:
         if not items or not all(isinstance(i, dict) for i in items):

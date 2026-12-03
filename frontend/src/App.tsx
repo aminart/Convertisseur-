@@ -63,7 +63,7 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-[1080px] flex-col gap-6 px-6 py-8">
+      <main className="mx-auto flex max-w-[1200px] flex-col gap-6 px-6 py-8">
         {erreur && <Alerte>{erreur}</Alerte>}
         {/* La page de conversion reste montée : changer d'onglet ne perd pas les fichiers déposés */}
         {catalogue && <div className={page === "convertir" ? "flex flex-col gap-6" : "hidden"}><Convertir catalogue={catalogue} /></div>}

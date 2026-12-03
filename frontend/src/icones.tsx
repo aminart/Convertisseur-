@@ -25,3 +25,15 @@ export const IconeFichier: React.FC<{ extension: string }> = ({ extension }) => 
     </span>
   );
 };
+
+export const IconeAttention: React.FC = () => (
+  <svg {...svg} width={16} height={16}><path d="M12 4 2.5 20h19L12 4z" /><path d="M12 10v4M12 17.5v.01" /></svg>
+);
+
+export const IconeOk: React.FC = () => (
+  <svg {...svg} width={16} height={16}><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg>
+);
+
+export const IconeErreur: React.FC = () => (
+  <svg {...svg} width={16} height={16}><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></svg>
+);
