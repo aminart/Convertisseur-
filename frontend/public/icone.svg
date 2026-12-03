@@ -1,46 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <title>Convertisseur</title>
-  <defs>
-    <linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#F7A1CF"/>
-      <stop offset="0.55" stop-color="#D3448F"/>
-      <stop offset="1" stop-color="#8A1F5A"/>
-    </linearGradient>
-    <linearGradient id="blanc" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#EEF1FA"/>
-    </linearGradient>
-    <linearGradient id="clair" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FCE3F0"/>
-      <stop offset="1" stop-color="#F5B8D8"/>
-    </linearGradient>
-    <linearGradient id="ambre" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFD08A"/>
-      <stop offset="1" stop-color="#F0B35B"/>
-    </linearGradient>
-    <clipPath id="tuile"><rect width="512" height="512" rx="116"/></clipPath>
-    <filter id="flou" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="12"/></filter>
-  </defs>
-  <rect width="512" height="512" rx="116" fill="url(#fond)"/>
-  <g clip-path="url(#tuile)">
-    <circle cx="440" cy="70" r="150" fill="#FFFFFF" opacity=".12"/>
-    <circle cx="40" cy="480" r="130" fill="#FFFFFF" opacity=".07"/>
-  </g>
-  <!-- Document de départ (en arrière) -->
-  <rect x="86" y="96" width="196" height="248" rx="36" fill="#4A0F30" opacity=".35" filter="url(#flou)" transform="translate(0 16)"/>
-  <rect x="86" y="96" width="196" height="248" rx="36" fill="url(#clair)"/>
-  <rect x="122" y="146" width="112" height="20" rx="10" fill="#D3448F" opacity=".55"/>
-  <rect x="122" y="186" width="84" height="20" rx="10" fill="#D3448F" opacity=".4"/>
-  <!-- Document d'arrivée (devant) : un schéma -->
-  <rect x="214" y="168" width="212" height="260" rx="38" fill="#4A0F30" opacity=".38" filter="url(#flou)" transform="translate(0 16)"/>
-  <rect x="214" y="168" width="212" height="260" rx="38" fill="url(#blanc)"/>
-  <rect x="252" y="214" width="62" height="44" rx="12" fill="#D3448F"/>
-  <rect x="326" y="292" width="62" height="44" rx="12" fill="#8A1F5A" opacity=".75"/>
-  <path d="M283 258 V314 H326" fill="none" stroke="#D3448F" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="252" y="366" width="136" height="18" rx="9" fill="#C9CEDB"/>
-  <!-- Pastille ambre : l'échange de format -->
-  <circle cx="142" cy="392" r="78" fill="#4A0F30" opacity=".3" filter="url(#flou)" transform="translate(0 16)"/>
-  <circle cx="142" cy="392" r="78" fill="url(#ambre)"/>
-  <path d="M104 374 H176 M158 354 L178 374 L158 394" fill="none" stroke="#FFFFFF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M180 414 H108 M126 394 L106 414 L126 434" fill="none" stroke="#FFFFFF" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+<title>Convertisseur</title>
+<defs>
+<linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#F7A1CF"/>
+<stop offset="0.55" stop-color="#D3448F"/>
+<stop offset="1" stop-color="#8A1F5A"/>
+</linearGradient>
+<linearGradient id="blanc" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/>
+<stop offset="1" stop-color="#EEF1FA"/>
+</linearGradient>
+<linearGradient id="clair" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FCE3F0"/>
+<stop offset="1" stop-color="#F5B8D8"/>
+</linearGradient>
+<linearGradient id="ambre" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#FFD08A"/>
+<stop offset="1" stop-color="#F0B35B"/>
+</linearGradient>
+<clipPath id="tuile">
+<rect width="512" height="512" rx="116"/>
+</clipPath>
+<filter id="flou" x="-30%" y="-30%" width="160%" height="160%">
+<feGaussianBlur stdDeviation="12"/>
+</filter>
+</defs>
+<rect width="512" height="512" rx="116" fill="url(#fond)"/>
+<g clip-path="url(#tuile)">
+<circle cx="440" cy="70" r="150" fill="#FFFFFF" opacity=".12"/>
+<circle cx="40" cy="480" r="130" fill="#FFFFFF" opacity=".07"/>
+</g>
+<circle cx="134" cy="150" r="46" opacity=".25" filter="url(#flou)" transform="translate(0 16)" fill="#4A0F30"/>
+<rect x="90" y="214" width="88" height="88" rx="22" opacity=".25" filter="url(#flou)" transform="translate(0 16)" fill="#4A0F30"/>
+<circle cx="134" cy="150" r="46" fill="url(#clair)"/>
+<rect x="90" y="214" width="88" height="88" rx="22" fill="url(#clair)"/>
+<path d="M134 330 L182 378 L134 426 L86 378 Z" fill="url(#clair)" stroke="url(#clair)" stroke-width="14" stroke-linejoin="round"/>
+<rect x="268" y="112" width="170" height="288" rx="36" opacity=".35" filter="url(#flou)" transform="translate(0 16)" fill="#4A0F30"/>
+<rect x="268" y="112" width="170" height="288" rx="36" fill="url(#blanc)"/>
+<rect x="300" y="160" width="106" height="18" rx="9" fill="#D3448F"/>
+<rect x="300" y="198" width="80" height="18" rx="9" fill="#D3448F" opacity=".45"/>
+<rect x="300" y="250" width="44" height="44" rx="10" fill="#D3448F" opacity=".8"/>
+<rect x="356" y="250" width="50" height="44" rx="10" fill="#D3448F" opacity=".35"/>
+<rect x="300" y="312" width="106" height="18" rx="9" fill="#C9CEDB"/>
+<circle cx="232" cy="256" r="44" opacity=".3" filter="url(#flou)" transform="translate(0 14)" fill="#4A0F30"/>
+<circle cx="232" cy="256" r="44" fill="url(#ambre)"/>
+<path d="M220 232 L244 256 L220 280" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
