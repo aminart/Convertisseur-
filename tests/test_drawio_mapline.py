@@ -191,9 +191,10 @@ def test_mapline_sans_flow_ni_arborescence(tmp_path):
 
     drawio, rapport, ignores = mapline_to_drawio((FIXTURES / "reservation.mapline").read_bytes())
     assert b"<mxfile" in drawio
-    assert any("Carte d'expérience" in r and "non repris" in r for r in ignores)
-    with pytest.raises(NotConvertible, match="ni Flow ni Arborescence"):
-        mapline_to_drawio((FIXTURES / "projet-v0.9.missionmap").read_bytes())
+    assert any("Fiche persona" in r and "non repris" in r for r in ignores)
+    seule_fiche = {"version": 2, "title": "", "docs": [{"id": "p", "kind": "persona", "name": "Léa", "sheet": {}}]}
+    with pytest.raises(NotConvertible, match="rien à dessiner"):
+        mapline_to_drawio(json.dumps(seule_fiche).encode())
     with pytest.raises(NotConvertible):
         mapline_to_drawio(b"pas du json")
 

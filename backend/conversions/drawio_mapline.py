@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 
 from .drawio_fichier import default_page_name, read_models
 
-Mode = Literal["flow", "sitemap", "both"]
+Mode = Literal["flow", "sitemap", "both", "map"]
 
 
 # ---------------------------------------------------------------------------- draw.io : cellules et styles
@@ -479,8 +479,10 @@ def convert(content: bytes, extension: str, title: str = "", mode: Mode = "flow"
 
 def convert_with_pages(content: bytes, extension: str, title: str = "", mode: Mode = "flow", colors: bool = True) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
     """Comme convert, avec en plus le détail de chaque page (pour des messages rédigés autrement dans l'interface)."""
-    if mode not in ("flow", "sitemap", "both"):
+    if mode not in ("flow", "sitemap", "both", "map"):
         raise ValueError(f"Type de document inconnu : {mode}.")
+    if mode == "map":
+        return _convert_maps(content, extension, title, colors)
     models = read_models(content, extension)
     docs: list[dict[str, Any]] = []
     report: list[str] = []
@@ -517,6 +519,39 @@ def convert_with_pages(content: bytes, extension: str, title: str = "", mode: Mo
     if not docs:
         raise ValueError("Aucune page avec des formes : rien à convertir.")
     return {"version": 2, "title": title, "docs": docs}, report, pages
+
+
+def _convert_maps(content: bytes, extension: str, title: str, colors: bool) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+    """Chaque page en Carte d'expérience (lecture en grille : voir drawio_carte). Ajout du Convertisseur, absent du
+    script de Mapline."""
+    from .drawio_carte import to_mission_map
+
+    models = read_models(content, extension)
+    docs: list[dict[str, Any]] = []
+    report: list[str] = []
+    pages: list[dict[str, Any]] = []
+    many = len(models) > 1
+    for page_name, model in models:
+        name = "" if not many and default_page_name(page_name) else page_name
+        blueprint, info = to_mission_map(model, colors)
+        page: dict[str, Any] = {"name": name, "dangling": info["dangling"], "skipped": info["skipped"]}
+        pages.append(page)
+        if blueprint is None:
+            page["empty"] = page["carte"] = True
+            report.append(f"Page « {name or 'unique'} » : aucune carte, ignorée.")
+            continue
+        page["map"] = info["map"]
+        docs.append({"id": uid(), "kind": "mission-map", "name": name, "map": blueprint})
+        m = info["map"]
+        report.append(f"Page « {name or 'unique'} » → Carte d'expérience : {_nb(m['personas'], 'persona')}, {_nb(m['steps'], 'étape')}, "
+                      f"{_nb(m['cards'], 'carte')}, {_nb(m['links'], 'lien')}.")
+    if not docs:
+        raise ValueError("Aucune page avec des cartes : rien à convertir.")
+    return {"version": 2, "title": title, "docs": docs}, report, pages
+
+
+def _nb(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
 
 
 def convert_to_bytes(content: bytes, extension: str, title: str = "", mode: Mode = "flow", colors: bool = True) -> tuple[bytes, list[dict[str, Any]]]:

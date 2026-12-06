@@ -106,11 +106,15 @@ def _messages_mapline(pages: list[dict[str, Any]]) -> tuple[list[str], list[str]
     for page in pages:
         prefixe = f"Page « {page['name']} » : " if page["name"] else ""
         if page.get("empty"):
-            avertissements.append(f"{prefixe or 'Une page : '}aucune forme, elle n'a pas été reprise.")
+            avertissements.append(f"{prefixe or 'Une page : '}{'aucune carte' if page.get('carte') else 'aucune forme'}, elle n'a pas été reprise.")
             continue
         parties = []
         if "flow" in page:
             parties.append(f"un Flow de {_n(page['flow']['cards'], 'carte', 'cartes')} et {_n(page['flow']['links'], 'flèche', 'flèches')}")
+        if "map" in page:
+            m = page["map"]
+            parties.append(f"une Carte d'expérience de {_n(m['personas'], 'persona', 'personas')}, {_n(m['steps'], 'étape', 'étapes')} "
+                           f"et {_n(m['cards'], 'carte', 'cartes')}" + (f", reliées par {_n(m['links'], 'flèche', 'flèches')}" if m["links"] else ""))
         if "sitemap" in page:
             arbre = f"une Arborescence de {_n(page['sitemap']['screens'], 'écran', 'écrans')}"
             if page["sitemap"]["globals"]:
@@ -123,7 +127,8 @@ def _messages_mapline(pages: list[dict[str, Any]]) -> tuple[list[str], list[str]
                                   f"{'elle n’a' if n == 1 else 'elles n’ont'} pas été reprise{'s' if n > 1 else ''}.")
         if page["skipped"]:
             liste = ", ".join(f"« {t} »" for t in page["skipped"][:5]) + ("…" if len(page["skipped"]) > 5 else "")
-            avertissements.append(f"{prefixe}textes seuls et cadres reliés à rien, laissés de côté : {liste}.")
+            quoi = "textes et formes hors de la grille" if "map" in page else "textes seuls et cadres reliés à rien"
+            avertissements.append(f"{prefixe}{quoi}, laissés de côté : {liste}.")
     return rapport, avertissements
 
 
@@ -192,19 +197,21 @@ CIBLES: tuple[Cible, ...] = (
     ),
     Cible(
         "mapline", "Projet Mapline", ".mapline", "Schémas",
-        "Chaque page draw.io devient un Flow ou une Arborescence, à ouvrir dans Mapline (Ouvrir un projet…).",
+        "Chaque page draw.io devient un Flow, une Arborescence ou une Carte d'expérience, à ouvrir dans Mapline (Ouvrir un projet…).",
         ("Mapline",), frozenset({".drawio", ".dio", ".xml", ".png", ".svg"}), _en_mapline,
         (
             Option("mode", "Chaque page devient", "choix", "flow", (
                 Choix("flow", "un Flow"), Choix("sitemap", "une Arborescence"), Choix("both", "un Flow et une Arborescence"),
-            ), "Flow : cartes et flèches d'un parcours. Arborescence : écrans rangés par niveau de navigation."),
+                Choix("map", "une Carte d'expérience"),
+            ), "Flow : cartes et flèches d'un parcours. Arborescence : écrans rangés par niveau de navigation. "
+               "Carte d'expérience : une ligne par persona, les phases et les étapes en haut, les cartes dans la grille."),
             Option("couleurs", "Reprendre les couleurs de draw.io", "case", True,
                    aide="Fond, bordure et texte des formes, couleur des flèches."),
         ),
     ),
     Cible(
         "drawio", "Schéma draw.io", ".drawio", "Schémas",
-        "Les Flows et Arborescences d'un projet Mapline en pages draw.io, ou le schéma caché dans une image exportée de draw.io.",
+        "Les cartes d'expérience, Flows et Arborescences d'un projet Mapline en pages draw.io, ou le schéma caché dans une image exportée de draw.io.",
         ("draw.io",), frozenset({".mapline", ".missionmap", ".png", ".svg"}), _en_drawio,
     ),
     Cible(
@@ -265,7 +272,7 @@ class Destination:
 DESTINATIONS: tuple[Destination, ...] = (
     Destination("specgen", "SpecGen", "Documents et schémas en Markdown ; les maquettes JSON et les captures restent telles quelles.",
                 ("markdown", "png"), frozenset({".md", ".json", ".png", ".jpg", ".jpeg"})),
-    Destination("mapline", "Mapline", "Schémas draw.io en projets Mapline : Flows ou Arborescences.",
+    Destination("mapline", "Mapline", "Schémas draw.io en projets Mapline : Flows, Arborescences ou cartes d'expérience.",
                 ("mapline",), frozenset({".mapline", ".missionmap"})),
     Destination("docanalyser", "DocAnalyser", "Ce que DocAnalyser ne lit pas directement (schémas, Mapline, Excel, texte) passe en Markdown.",
                 ("markdown",), frozenset({".pdf", ".docx", ".pptx", ".html", ".htm", ".md", ".csv", ".json"})),

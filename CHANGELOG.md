@@ -2,11 +2,25 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Cartes d'expérience : une page draw.io dessinée en carte (couloirs ou titres des personas à gauche, phases et
+  étapes en haut, cartes dans la grille) devient une Carte d'expérience Mapline, avec ses alternatives, points de
+  décision, étiquettes, couleurs et flèches. Choix « une Carte d'expérience » de l'option « Chaque page devient ».
+- Le sens inverse : les cartes d'expérience d'un projet Mapline deviennent des pages draw.io, qui se reconvertissent
+  sans perte de structure.
+- Aperçu des cartes d'expérience en tableau (phases, étapes, une ligne par persona).
+
+### Modifié
+
+- L'app s'appelle maintenant ConvertHub : `ConvertHub.exe`, identifiant `converthub` dans Studio Dock (fiche
+  `catalogue/converthub.json`). Le port reste 8150. Les réglages retenus par l'ancienne version ne sont pas repris.
+
 ## [0.1.0] — 2026-12-03
 
 ### Ajouté
 
-- ConvertHub, le convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez l'app où les
+- Convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez l'app où les
   utiliser ou le format d'arrivée, téléchargez le résultat, un par un ou dans un .zip. Tout se fait sur le poste,
   sans IA.
 - Schémas draw.io (.drawio, .xml, .drawio.png, .drawio.svg) en projets Mapline : chaque page devient un Flow, une
@@ -32,11 +46,11 @@
 - Changer une option ne fait plus disparaître les résultats : ils restent téléchargeables, marqués « à refaire ».
 - Les réglages (app, format, options) sont retenus d'une fois sur l'autre.
 - Page « Formats » : toutes les conversions, et ce qui sert à chaque app de la suite.
-- Fiche de l'app pour le catalogue de Studio Dock (`catalogue/converthub.json`) et icône rose de la suite.
+- Fiche de l'app pour le catalogue de Studio Dock (`catalogue/convertisseur.json`) et icône rose de la suite.
 - Workflows GitHub : tests à chaque push, fabrication de l'exe, et release automatique à la fusion d'une PR qui
   change de version (`scripts/bump_version.py`).
 
 ### Sécurité
 
-- Une page web ouverte dans le navigateur ne peut pas se servir de ConvertHub : seules l'adresse 127.0.0.1
+- Une page web ouverte dans le navigateur ne peut pas se servir du Convertisseur : seules l'adresse 127.0.0.1
   (ou localhost) et l'interface de l'app sont acceptées.

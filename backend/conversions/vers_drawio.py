@@ -1,9 +1,9 @@
-"""Vers draw.io : un projet Mapline (Flows et Arborescences) devient un schéma .drawio ; une image exportée de draw.io
-avec le schéma inclus (.drawio.png, .drawio.svg) rend son schéma modifiable.
+"""Vers draw.io : un projet Mapline (cartes d'expérience, Flows et Arborescences) devient un schéma .drawio ; une
+image exportée de draw.io avec le schéma inclus (.drawio.png, .drawio.svg) rend son schéma modifiable.
 
-Chaque Flow et chaque Arborescence du projet devient une page draw.io, nommée comme le document. Les cartes
-d'expérience et les fiches personas n'ont pas d'équivalent dans draw.io : elles sont signalées et laissées de côté.
-Le schéma produit se reconvertit en .mapline sans perte de structure (types de cartes, sens des flèches, arbre).
+Chaque carte d'expérience, Flow et Arborescence du projet devient une page draw.io, nommée comme le document. Les
+fiches personas n'ont pas d'équivalent dans draw.io : elles sont signalées et laissées de côté. Le schéma produit
+se reconvertit en .mapline sans perte de structure (grille de la carte, types de cartes, sens des flèches, arbre).
 """
 from __future__ import annotations
 
@@ -150,6 +150,115 @@ def _sitemap_page(name: str, sitemap: dict[str, Any], number: int) -> _Page:
     return page
 
 
+# Carte d'expérience : colonne des personas à gauche, rangées Objectif / Phases / Étapes en haut, une case par
+# persona et par colonne d'étape. Les titres de ligne « Objectif », « Phases », « Étapes » guident la lecture retour.
+_HEAD_W, _SLOT_W, _CARD_W, _CARD_H, _CARD_GAP, _ROW_H = 170, 180, 150, 60, 16, 44
+_PALETTE = [("#2F55D4", "#EDF1FC"), ("#C2410C", "#FDF0E8"), ("#0F766E", "#E7F4F2"), ("#7E22CE", "#F4ECFB"),
+            ("#A16207", "#FBF4E2"), ("#BE185D", "#FCEBF3")]  # PERSONA_PALETTE de Mapline
+_HEADER = "rounded=0;whiteSpace=wrap;html=1;fillColor=#E1E4F0;strokeColor=#9AA0B8;fontStyle=1;"
+_ROW_TITLE = "text;html=1;align=left;verticalAlign=middle;fontStyle=1;fontColor=#555555;"
+
+
+def _map_page(name: str, blueprint: dict[str, Any], number: int) -> tuple[_Page, dict[str, int], list[str]]:
+    page = _Page(name, number)
+    steps = [s for s in blueprint.get("steps") or [] if isinstance(s, dict)]
+    personas = [p for p in blueprint.get("personas") or [] if isinstance(p, dict)]
+    activities = blueprint.get("activities") if isinstance(blueprint.get("activities"), dict) else {}
+    styles = blueprint.get("styles") if isinstance(blueprint.get("styles"), dict) else {}
+    slots = [(i, str(slot)) for i, s in enumerate(steps) for slot in (s.get("slots") or [f"{s.get('id')}-0"])]
+    slot_x = {slot: _HEAD_W + 20 + n * _SLOT_W for n, (_, slot) in enumerate(slots)}
+    width = _HEAD_W + 20 + len(slots) * _SLOT_W
+    y = 0.0
+    objective = str(blueprint.get("objective") or "").strip()
+    if objective:
+        page.vertex(f"Objectif : {objective}", "text;html=1;align=left;verticalAlign=middle;fontStyle=1;fontSize=14;", 0, y, width, 36)
+        y += 50
+
+    # Phases au-dessus de leurs étapes, puis les étapes au-dessus de leurs colonnes
+    phases = [p for p in blueprint.get("phases") or [] if isinstance(p, dict)]
+    if phases and (len(phases) > 1 or str(phases[0].get("title") or "").strip()):
+        page.vertex("Phases", _ROW_TITLE, 0, y, _HEAD_W, _ROW_H)
+        start = 0
+        for phase in phases:
+            span = max(1, int(phase.get("span") or 1))
+            covered = [x for i, slot in slots if start <= i < start + span for x in [slot_x[slot]]]
+            start += span
+            if covered:
+                page.vertex(str(phase.get("title") or ""), _HEADER, min(covered), y, max(covered) + _SLOT_W - 20 - min(covered), _ROW_H)
+        y += _ROW_H + 12
+    page.vertex("Étapes", _ROW_TITLE, 0, y, _HEAD_W, _ROW_H)
+    for i, step in enumerate(steps):
+        xs = [slot_x[slot] for j, slot in slots if j == i]
+        if xs:
+            page.vertex(str(step.get("title") or ""), _HEADER.replace("#E1E4F0", "#F1F2F8"), min(xs), y, max(xs) + _SLOT_W - 20 - min(xs), _ROW_H)
+    y += _ROW_H + 20
+
+    # Une ligne par persona ; les alternatives d'une case l'une sous l'autre
+    def cell_cards(persona_id: str, slot: str) -> list[dict[str, Any]]:
+        key = f"{persona_id}:{slot}"
+        alts = sorted((k for k in activities if k.startswith(key + ":b")), key=lambda k: int(k[len(key) + 2:] or 1))
+        return [activities[k] for k in [key, *alts] if isinstance(activities.get(k), dict)]
+
+    ids: dict[str, str] = {}
+    count = 0
+    for n, persona in enumerate(personas):
+        stack = max([len(cell_cards(str(persona.get("id")), slot)) for _, slot in slots] + [1])
+        height = stack * (_CARD_H + _CARD_GAP) + _CARD_GAP
+        color = persona.get("color") if isinstance(persona.get("color"), int) else n
+        stroke, fill = _PALETTE[color % len(_PALETTE)]
+        title = "<b>" + html.escape(str(persona.get("name") or ""), quote=False) + "</b>"
+        if str(persona.get("role") or "").strip():
+            title += "<br>" + _label(str(persona["role"]))
+        page.vertex("", f"rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;fillColor={fill};strokeColor={stroke};", 0, y, _HEAD_W, height)
+        page.root[-1].set("value", title)  # étiquette déjà en HTML : le nom en gras, le rôle dessous
+        for _, slot in slots:
+            for k, card in enumerate(cell_cards(str(persona.get("id")), slot)):
+                text = str(card.get("text") or "")
+                tags = [t for t in card.get("tags") or [] if isinstance(t, str) and t.strip()]
+                if tags:
+                    text += "\n" + " ".join(f"#{t.strip()}" for t in tags)
+                style = _SHAPES["choice"] if card.get("kind") == "choice" else _SHAPES["activity"]
+                custom = styles.get(f"act:{card.get('id')}") if isinstance(styles.get(f"act:{card.get('id')}"), dict) else {}
+                for key_, drawio_key in (("bg", "fillColor"), ("bc", "strokeColor"), ("color", "fontColor")):
+                    if isinstance(custom.get(key_), str):
+                        style = _set(style, drawio_key, custom[key_])
+                if custom.get("weight") == 700:
+                    style = _set(style, "fontStyle", "1")
+                ids[str(card.get("id"))] = page.vertex(text, style, slot_x[slot], y + _CARD_GAP + k * (_CARD_H + _CARD_GAP), _CARD_W, _CARD_H)
+                count += 1
+        y += height + 10
+    links = 0
+    for link in blueprint.get("links") or []:
+        if isinstance(link, dict) and str(link.get("from")) in ids and str(link.get("to")) in ids:
+            page.edge(ids[str(link["from"])], ids[str(link["to"])], _edge_style(link), str(link.get("label") or ""))
+            links += 1
+    lost = []
+    if any(isinstance(s, dict) and (s.get("img") or str(s.get("text") or "").strip()) for s in (blueprint.get("scenes") or {}).values()):
+        lost.append("les images et textes du storyboard")
+    if any(isinstance(r, dict) and any(str(v).strip() for v in (r.get("cells") or {}).values()) for r in blueprint.get("textRows") or []):
+        lost.append("les lignes de texte sous les personas")
+    if any(isinstance(a, dict) and str(a.get("note") or "").strip() for a in activities.values()):
+        lost.append("les notes des cartes")
+    if blueprint.get("dividers"):
+        lost.append("les lignes de séparation")
+    return page, {"personas": len(personas), "steps": len(steps), "cards": count, "links": links}, lost
+
+
+def _edge_style(link: dict[str, Any]) -> str:
+    style = "edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;"
+    if link.get("style") == "dashed":
+        style += "dashed=1;"
+    elif link.get("style") == "dotted":
+        style += "dashed=1;dashPattern=1 2;"
+    if isinstance(link.get("color"), str):
+        style += f"strokeColor={link['color']};"
+    for side_key, prefix in (("fromSide", "exit"), ("toSide", "entry")):
+        if link.get(side_key) in _SIDES:
+            x, y = _SIDES[link[side_key]]
+            style += f"{prefix}X={x:g};{prefix}Y={y:g};{prefix}Dx=0;{prefix}Dy=0;"
+    return style
+
+
 def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str], list[str]]:
     """Le schéma, ce que chaque document a donné, et les documents laissés de côté."""
     try:
@@ -158,7 +267,10 @@ def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str], list[str]]:
         raise NotConvertible("Ce fichier n'est pas un projet Mapline valide (JSON illisible).") from exc
     if not isinstance(raw, dict):
         raise NotConvertible("Ce fichier n'est pas un projet Mapline valide.")
-    docs = raw.get("docs") if isinstance(raw.get("docs"), list) else [{"kind": "mission-map"}]
+    if isinstance(raw.get("docs"), list):
+        docs = raw["docs"]
+    else:  # ancien fichier .missionmap : la carte elle-même
+        docs = [{"kind": "mission-map", "name": str(raw.get("title") or ""), "map": raw}]
     mxfile = ElementTree.Element("mxfile", host="ConvertHub", type="device")
     report: list[str] = []
     ignored: list[str] = []
@@ -177,11 +289,19 @@ def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str], list[str]]:
             mxfile.append(page.diagram)
             n = sum(1 for c in page.root if c.get("vertex") == "1")
             report.append(f"Arborescence « {name or 'sans nom'} » : une page draw.io de {_n(n, 'écran', 'écrans')}.")
+        elif kind == "mission-map" and isinstance(doc.get("map"), dict) and isinstance(doc["map"].get("steps"), list):
+            page, counts, lost = _map_page(name or f"Carte {index + 1}", doc["map"], len(mxfile) + 1)
+            mxfile.append(page.diagram)
+            report.append(f"Carte d'expérience « {name or 'sans nom'} » : une page draw.io de {_n(counts['personas'], 'persona', 'personas')}, "
+                          f"{_n(counts['steps'], 'étape', 'étapes')} et {_n(counts['cards'], 'carte', 'cartes')}.")
+            if lost:
+                ignored.append(f"Carte d'expérience « {name or 'sans nom'} » : {', '.join(lost)} n'ont pas d'équivalent dans draw.io, "
+                               "non repris. Pour les garder, convertissez le projet en Markdown ou en Word.")
         else:
             ignored.append(f"{names.get(kind, 'Document')} « {name or 'sans nom'} » : pas d'équivalent dans draw.io, non repris. "
                            "Pour le garder, convertissez le projet en Markdown ou en Word.")
     if not len(mxfile):
-        raise NotConvertible("Ce projet ne contient ni Flow ni Arborescence : rien à dessiner dans draw.io.")
+        raise NotConvertible("Ce projet ne contient ni carte d'expérience, ni Flow, ni Arborescence : rien à dessiner dans draw.io.")
     ElementTree.indent(mxfile)
     return ElementTree.tostring(mxfile, encoding="unicode").encode("utf-8"), report, ignored
 

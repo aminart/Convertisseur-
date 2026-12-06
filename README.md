@@ -20,7 +20,7 @@ préférées, extensions déjà lisibles telles quelles).
 | --- | --- | --- |
 | **Markdown** `.md` | Word, PDF, PowerPoint, Excel, CSV, HTML, texte, schémas draw.io, projets Mapline | SpecGen, DocAnalyser |
 | **Projet Mapline** `.mapline` | Schémas draw.io (`.drawio`, `.dio`, `.xml`, `.drawio.png`, `.drawio.svg`) | Mapline |
-| **Schéma draw.io** `.drawio` | Projets Mapline (Flows, Arborescences) ; images exportées de draw.io avec le schéma | draw.io |
+| **Schéma draw.io** `.drawio` | Projets Mapline (cartes d'expérience, Flows, Arborescences) ; images exportées de draw.io avec le schéma | draw.io |
 | **Document Word** `.docx` | Markdown et tout ce qui se convertit en Markdown | Word |
 | **Page HTML** `.html` | Markdown et tout ce qui se convertit en Markdown (schémas Mermaid dessinés) | Navigateur |
 | **Classeur Excel** `.xlsx` | CSV, JSON | AuditErgo, Excel |
@@ -42,8 +42,22 @@ Portage du script `scripts/drawio-to-mapline.mjs` de Mapline, avec les mêmes r�
 - Laissés de côté et signalés : textes seuls et conteneurs non reliés, flèches sans forme à un bout, images, tailles
   et polices.
 
-Le sens inverse (Mapline → draw.io) dessine chaque Flow et chaque Arborescence sur une page draw.io ; le schéma
-obtenu se reconvertit en `.mapline` sans perte de structure.
+En plus du script de Mapline (`backend/conversions/drawio_carte.py`), une page peut devenir une **Carte
+d'expérience**, lue comme une grille :
+
+- les **personas** sont les lignes : couloirs draw.io (« swimlane »), grandes bandes horizontales qui contiennent des
+  cartes, ou à défaut les titres posés dans la colonne de gauche (première ligne : le nom, la suite : le rôle) ;
+- au-dessus, la dernière rangée de titres donne les **étapes**, celle d'avant les **phases** (chaque étape va sous la
+  phase au-dessus d'elle), le reste l'**objectif**. Des titres de ligne « Objectif : … », « Phases », « Étapes »
+  fixent le rôle de leur rangée ;
+- les **cartes** d'une case (persona × étape) : côte à côte, elles ouvrent des colonnes dans l'étape ; l'une sous
+  l'autre, ce sont des alternatives ; un losange est un point de décision ; une dernière ligne « #mot #mot » donne
+  les étiquettes. Les flèches entre cartes deviennent les liens.
+
+Le sens inverse (Mapline → draw.io) dessine chaque carte d'expérience, Flow et Arborescence sur une page draw.io,
+dans cette disposition ; le schéma obtenu se reconvertit en `.mapline` sans perte de structure. Le storyboard, les
+lignes de texte, les notes et les lignes de séparation d'une carte n'ont pas d'équivalent dans draw.io : ils sont
+signalés.
 
 ### Documents → Markdown
 
