@@ -93,7 +93,7 @@ def test_cibles_selon_le_fichier():
 
 
 def test_options_verifiees():
-    assert PAR_ID["mapline"].lire_options({}) == {"mode": "flow", "couleurs": True}
+    assert PAR_ID["mapline"].lire_options({}) == {"mode": "auto", "couleurs": True}
     with pytest.raises(ValueError, match="valeur inconnue"):
         PAR_ID["mapline"].lire_options({"mode": "carte"})
 

@@ -166,16 +166,17 @@ def test_aller_retour_flow_et_arborescence():
     aller, _ = run(file([("Site", m), ("Parcours", FLOWCHART)]), mode="both")
     drawio, rapport, ignores = mapline_to_drawio(json.dumps(aller).encode())
     assert len(rapport) == 4 and ignores == []
+    # chaque page draw.io porte son type entre crochets : le retour refait les mêmes documents, quel que soit le mode
     retour, _ = convert(drawio, ".drawio", mode="both")
+    assert [(d["kind"], d["name"]) for d in retour["docs"]] == [(d["kind"], d["name"]) for d in aller["docs"]]
 
     def flow_shape(f):
         texts = {n["id"]: n["text"] for n in f["nodes"]}
         return (sorted((n["text"], n["kind"]) for n in f["nodes"]),
                 sorted((texts[l["from"]], texts[l["to"]], l.get("label", ""), l.get("style", "")) for l in f["links"]))
 
-    # Page « Site » : flow puis sitemap à l'aller ; chaque document revient en Flow et en Arborescence
     assert flow_shape(retour["docs"][0]["flow"]) == flow_shape(aller["docs"][0]["flow"])
-    sitemap_aller, sitemap_retour = aller["docs"][1]["sitemap"], retour["docs"][3]["sitemap"]
+    sitemap_aller, sitemap_retour = aller["docs"][1]["sitemap"], retour["docs"][1]["sitemap"]
 
     def tree(s):
         return (s["name"], [tree(c) for c in s["children"]])
@@ -183,7 +184,7 @@ def test_aller_retour_flow_et_arborescence():
     assert [tree(r) for r in sitemap_retour["roots"]] == [tree(r) for r in sitemap_aller["roots"]]
     assert [g["name"] for g in sitemap_retour["globals"]] == ["Mentions légales"]
     # Page « Parcours » : types de cartes, flèches, étiquettes et pointillés gardés
-    assert flow_shape(retour["docs"][4]["flow"]) == flow_shape(aller["docs"][2]["flow"])
+    assert flow_shape(retour["docs"][2]["flow"]) == flow_shape(aller["docs"][2]["flow"])
 
 
 def test_mapline_sans_flow_ni_arborescence(tmp_path):

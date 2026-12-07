@@ -12,7 +12,7 @@ def test_catalogue(client):
     ids = [c["id"] for c in data["cibles"]]
     assert ids[:3] == ["markdown", "mapline", "drawio"]
     mapline = data["cibles"][1]
-    assert mapline["pour"] == ["Mapline"] and mapline["options"][0]["choix"][1] == {"valeur": "sitemap", "libelle": "une Arborescence"}
+    assert mapline["pour"] == ["Mapline"] and mapline["options"][0]["choix"][2] == {"valeur": "sitemap", "libelle": "une Arborescence"}
     assert ".drawio" in data["sources"]
 
 

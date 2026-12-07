@@ -120,6 +120,8 @@ def _messages_mapline(pages: list[dict[str, Any]]) -> tuple[list[str], list[str]
             if page["sitemap"]["globals"]:
                 arbre += f" (+ {_n(page['sitemap']['globals'], 'écran accessible', 'écrans accessibles')} partout)"
             parties.append(arbre)
+        if page.get("raison"):
+            parties[-1] += f" ({page['raison']})"
         rapport.append(f"{prefixe}{' et '.join(parties)}." if prefixe else f"{' et '.join(parties)[0].upper()}{' et '.join(parties)[1:]}.")
         if page["dangling"]:
             n = page["dangling"]
@@ -200,11 +202,12 @@ CIBLES: tuple[Cible, ...] = (
         "Chaque page draw.io devient un Flow, une Arborescence ou une Carte d'expérience, à ouvrir dans Mapline (Ouvrir un projet…).",
         ("Mapline",), frozenset({".drawio", ".dio", ".xml", ".png", ".svg"}), _en_mapline,
         (
-            Option("mode", "Chaque page devient", "choix", "flow", (
-                Choix("flow", "un Flow"), Choix("sitemap", "une Arborescence"), Choix("both", "un Flow et une Arborescence"),
+            Option("mode", "Chaque page devient", "choix", "auto", (
+                Choix("auto", "selon la page (automatique)"), Choix("flow", "un Flow"), Choix("sitemap", "une Arborescence"), Choix("both", "un Flow et une Arborescence"),
                 Choix("map", "une Carte d'expérience"),
             ), "Flow : cartes et flèches d'un parcours. Arborescence : écrans rangés par niveau de navigation. "
-               "Carte d'expérience : une ligne par persona, les phases et les étapes en haut, les cartes dans la grille."),
+               "Carte d'expérience : une ligne par persona, les phases et les étapes en haut, les cartes dans la grille. "
+               "Pour imposer le type d'une page, finissez son nom dans draw.io par [flow], [arbo], [carte] ou [flow+arbo]."),
             Option("couleurs", "Reprendre les couleurs de draw.io", "case", True,
                    aide="Fond, bordure et texte des formes, couleur des flèches."),
         ),
