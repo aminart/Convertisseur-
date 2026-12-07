@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.3.0] — 2026-12-07
+
 ### Ajouté
 
 - Un type de document par onglet draw.io : le nouveau choix « selon la page (automatique) », proposé par défaut,
