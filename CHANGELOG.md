@@ -2,6 +2,19 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- Un type de document par onglet draw.io : le nouveau choix « selon la page (automatique) », proposé par défaut,
+  reconnaît chaque page (couloirs ou rangées « Phases », « Étapes », « Objectif » → Carte d'expérience ; traits sans
+  pointe ou arbre tracé de haut en bas → Arborescence ; le reste → Flow) et le compte rendu dit pourquoi.
+- Le type d'une page peut aussi être imposé en finissant son nom par `[carte]`, `[flow]`, `[arbo]` ou `[flow+arbo]` :
+  il passe avant le choix fait pour tout le fichier, et le crochet est retiré du nom de l'onglet Mapline.
+
+### Modifié
+
+- Mapline → draw.io : chaque page porte son type entre crochets (« Parcours [flow] »), pour que le schéma revienne
+  avec les mêmes onglets, du même type.
+
 ## [0.2.0] — 2026-12-07
 
 ### Ajouté

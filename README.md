@@ -54,7 +54,15 @@ d'expérience**, lue comme une grille :
   l'autre, ce sont des alternatives ; un losange est un point de décision ; une dernière ligne « #mot #mot » donne
   les étiquettes. Les flèches entre cartes deviennent les liens.
 
-Le sens inverse (Mapline → draw.io) dessine chaque carte d'expérience, Flow et Arborescence sur une page draw.io,
+Chaque page d'un fichier draw.io devient son propre onglet Mapline (`backend/conversions/drawio_type.py`). Avec
+« selon la page (automatique) », le choix par défaut, le type est reconnu page par page : couloirs ou rangées
+« Phases », « Étapes », « Objectif : … » → Carte d'expérience ; traits sans pointe, ou arbre tracé de haut en bas sans
+losange ni forme de début ou de fin → Arborescence ; sinon Flow. Un nom de page qui finit par `[carte]`, `[flow]`,
+`[arbo]` ou `[flow+arbo]` impose son type, quel que soit le choix fait pour le fichier ; le crochet est retiré du nom
+de l'onglet. Une carte dessinée sans couloirs ni titres de rangée a besoin de `[carte]`.
+
+Le sens inverse (Mapline → draw.io) dessine chaque carte d'expérience, Flow et Arborescence sur une page draw.io
+nommée avec son type entre crochets,
 dans cette disposition ; le schéma obtenu se reconvertit en `.mapline` sans perte de structure. Le storyboard, les
 lignes de texte, les notes et les lignes de séparation d'une carte n'ont pas d'équivalent dans draw.io : ils sont
 signalés.

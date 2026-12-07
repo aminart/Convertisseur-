@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 
 from .drawio_fichier import default_page_name, read_models
 
-Mode = Literal["flow", "sitemap", "both", "map"]
+Mode = Literal["flow", "sitemap", "both", "map", "auto"]
 
 
 # ---------------------------------------------------------------------------- draw.io : cellules et styles
@@ -478,22 +478,49 @@ def convert(content: bytes, extension: str, title: str = "", mode: Mode = "flow"
 
 
 def convert_with_pages(content: bytes, extension: str, title: str = "", mode: Mode = "flow", colors: bool = True) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
-    """Comme convert, avec en plus le détail de chaque page (pour des messages rédigés autrement dans l'interface)."""
-    if mode not in ("flow", "sitemap", "both", "map"):
+    """Comme convert, avec en plus le détail de chaque page (pour des messages rédigés autrement dans l'interface).
+
+    Ajouts de ConvertHub au script de Mapline : le mode « map » (Carte d'expérience, voir drawio_carte), le mode
+    « auto » (type reconnu page par page) et le type demandé entre crochets à la fin du nom d'une page, qui passe
+    avant le mode choisi (voir drawio_type)."""
+    from .drawio_carte import to_mission_map
+    from .drawio_type import NOMS, page_tag, recognize
+
+    if mode not in ("flow", "sitemap", "both", "map", "auto"):
         raise ValueError(f"Type de document inconnu : {mode}.")
-    if mode == "map":
-        return _convert_maps(content, extension, title, colors)
     models = read_models(content, extension)
     docs: list[dict[str, Any]] = []
     report: list[str] = []
     pages: list[dict[str, Any]] = []
     many = len(models) > 1
     for page_name, model in models:
+        page_name, tagged, tag = page_tag(page_name)
         name = "" if not many and default_page_name(page_name) else page_name
         shown = name or "unique"
         graph = page_graph(model)
+        page_mode, why = (tagged, f"demandé par {tag} dans le nom") if tagged else (mode, "")
+        if page_mode == "auto":
+            page_mode, why = recognize(model, graph)
+            why = f"reconnue : {why}" if why else ""
         page: dict[str, Any] = {"name": name, "dangling": graph.dangling, "skipped": list(graph.skipped)}
+        if why:
+            page["type"], page["raison"] = NOMS[page_mode], why
         pages.append(page)
+        chosen = f" [{NOMS[page_mode]}, {why}]" if why else ""
+
+        if page_mode == "map":
+            blueprint, info = to_mission_map(model, colors)
+            page["dangling"], page["skipped"] = info["dangling"], info["skipped"]
+            if blueprint is None:
+                page["empty"] = page["carte"] = True
+                report.append(f"Page « {shown} » : aucune carte, ignorée.")
+                continue
+            page["map"] = m = info["map"]
+            docs.append({"id": uid(), "kind": "mission-map", "name": name, "map": blueprint})
+            report.append(f"Page « {shown} » → Carte d'expérience : {_nb(m['personas'], 'persona')}, {_nb(m['steps'], 'étape')}, "
+                          f"{_nb(m['cards'], 'carte')}, {_nb(m['links'], 'lien')}{chosen}.")
+            continue
+
         if not graph.nodes:
             page["empty"] = True
             report.append(f"Page « {shown} » : aucune forme, ignorée.")
@@ -505,48 +532,19 @@ def convert_with_pages(content: bytes, extension: str, title: str = "", mode: Mo
             listed = ", ".join(f"« {s} »" for s in graph.skipped[:5])
             notes.append(f"textes seuls ou conteneurs ignorés : {listed}{'…' if len(graph.skipped) > 5 else ''}")
         suffix = f" ({' ; '.join(notes)})" if notes else ""
-        if mode in ("flow", "both"):
+        if page_mode in ("flow", "both"):
             flow = to_flow(graph, colors)
             docs.append({"id": uid(), "kind": "flow", "name": name, "flow": flow})
             page["flow"] = {"cards": len(flow["nodes"]), "links": len(flow["links"])}
-            report.append(f"Page « {shown} » → Flow : {len(flow['nodes'])} cartes, {len(flow['links'])} flèches{suffix}.")
-        if mode in ("sitemap", "both"):
+            report.append(f"Page « {shown} » → Flow : {len(flow['nodes'])} cartes, {len(flow['links'])} flèches{suffix}{chosen}.")
+        if page_mode in ("sitemap", "both"):
             sitemap = to_sitemap(graph)
             docs.append({"id": uid(), "kind": "sitemap", "name": name, "sitemap": sitemap})
             page["sitemap"] = {"screens": _count(sitemap["roots"]), "globals": len(sitemap["globals"])}
             report.append(f"Page « {shown} » → Arborescence : {_count(sitemap['roots'])} écrans dans l'arbre, "
-                          f"{len(sitemap['globals'])} écran(s) global(aux){suffix}.")
+                          f"{len(sitemap['globals'])} écran(s) global(aux){suffix}{chosen}.")
     if not docs:
         raise ValueError("Aucune page avec des formes : rien à convertir.")
-    return {"version": 2, "title": title, "docs": docs}, report, pages
-
-
-def _convert_maps(content: bytes, extension: str, title: str, colors: bool) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
-    """Chaque page en Carte d'expérience (lecture en grille : voir drawio_carte). Ajout du Convertisseur, absent du
-    script de Mapline."""
-    from .drawio_carte import to_mission_map
-
-    models = read_models(content, extension)
-    docs: list[dict[str, Any]] = []
-    report: list[str] = []
-    pages: list[dict[str, Any]] = []
-    many = len(models) > 1
-    for page_name, model in models:
-        name = "" if not many and default_page_name(page_name) else page_name
-        blueprint, info = to_mission_map(model, colors)
-        page: dict[str, Any] = {"name": name, "dangling": info["dangling"], "skipped": info["skipped"]}
-        pages.append(page)
-        if blueprint is None:
-            page["empty"] = page["carte"] = True
-            report.append(f"Page « {name or 'unique'} » : aucune carte, ignorée.")
-            continue
-        page["map"] = info["map"]
-        docs.append({"id": uid(), "kind": "mission-map", "name": name, "map": blueprint})
-        m = info["map"]
-        report.append(f"Page « {name or 'unique'} » → Carte d'expérience : {_nb(m['personas'], 'persona')}, {_nb(m['steps'], 'étape')}, "
-                      f"{_nb(m['cards'], 'carte')}, {_nb(m['links'], 'lien')}.")
-    if not docs:
-        raise ValueError("Aucune page avec des cartes : rien à convertir.")
     return {"version": 2, "title": title, "docs": docs}, report, pages
 
 

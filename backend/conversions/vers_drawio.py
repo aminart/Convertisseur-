@@ -279,18 +279,18 @@ def mapline_to_drawio(content: bytes) -> tuple[bytes, list[str], list[str]]:
         kind = doc.get("kind")
         name = str(doc.get("name") or "").strip()
         if kind == "flow" and isinstance(doc.get("flow"), dict):
-            page = _flow_page(name or f"Flow {index + 1}", doc["flow"], len(mxfile) + 1)
+            page = _flow_page(f"{name or f'Flow {index + 1}'} [flow]", doc["flow"], len(mxfile) + 1)
             mxfile.append(page.diagram)
             n = sum(1 for c in page.root if c.get("vertex") == "1")
             e = sum(1 for c in page.root if c.get("edge") == "1")
             report.append(f"Flow « {name or 'sans nom'} » : une page draw.io de {_n(n, 'forme', 'formes')} et {_n(e, 'flèche', 'flèches')}.")
         elif kind == "sitemap" and isinstance(doc.get("sitemap"), dict):
-            page = _sitemap_page(name or f"Arborescence {index + 1}", doc["sitemap"], len(mxfile) + 1)
+            page = _sitemap_page(f"{name or f'Arborescence {index + 1}'} [arbo]", doc["sitemap"], len(mxfile) + 1)
             mxfile.append(page.diagram)
             n = sum(1 for c in page.root if c.get("vertex") == "1")
             report.append(f"Arborescence « {name or 'sans nom'} » : une page draw.io de {_n(n, 'écran', 'écrans')}.")
         elif kind == "mission-map" and isinstance(doc.get("map"), dict) and isinstance(doc["map"].get("steps"), list):
-            page, counts, lost = _map_page(name or f"Carte {index + 1}", doc["map"], len(mxfile) + 1)
+            page, counts, lost = _map_page(f"{name or f'Carte {index + 1}'} [carte]", doc["map"], len(mxfile) + 1)
             mxfile.append(page.diagram)
             report.append(f"Carte d'expérience « {name or 'sans nom'} » : une page draw.io de {_n(counts['personas'], 'persona', 'personas')}, "
                           f"{_n(counts['steps'], 'étape', 'étapes')} et {_n(counts['cards'], 'carte', 'cartes')}.")
