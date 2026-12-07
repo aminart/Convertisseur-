@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.2.0] — 2026-12-07
+
 ### Ajouté
 
 - Cartes d'expérience : une page draw.io dessinée en carte (couloirs ou titres des personas à gauche, phases et
