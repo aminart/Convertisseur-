@@ -1,6 +1,6 @@
 # Sécurité
 
-Le Convertisseur est un serveur local : il n'écoute que sur `127.0.0.1` et sert son interface au navigateur du
+ConvertHub est un serveur local : il n'écoute que sur `127.0.0.1` et sert son interface au navigateur du
 poste. « Local » ne veut pas dire « à l'abri » : n'importe quel site ouvert dans le navigateur peut envoyer des
 requêtes à `127.0.0.1`. Les protections ci-dessous sont dans `backend/securite.py` et `backend/main.py`, et vérifiées
 par `tests/test_api.py`.

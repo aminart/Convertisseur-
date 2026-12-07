@@ -8,9 +8,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-APP_ID = "convertisseur"  # identifiant : minuscules, chiffres et tirets ; c'est aussi l'id dans le catalogue de Studio Dock
-APP_NAME = "Convertisseur"  # nom affiché (en-tête, Studio Dock)
-EXE_NAME = "Convertisseur"  # nom du programme : MonApp.exe, sans espace ni version
+APP_ID = "converthub"  # identifiant : minuscules, chiffres et tirets ; c'est aussi l'id dans le catalogue de Studio Dock
+APP_NAME = "ConvertHub"  # nom affiché (en-tête, Studio Dock)
+EXE_NAME = "ConvertHub"  # nom du programme : MonApp.exe, sans espace ni version
 DEFAULT_PORT = 8150  # port réservé à l'app ; deux apps de la suite n'ont jamais le même
 
 

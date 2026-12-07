@@ -4,8 +4,25 @@
 
 ### Ajouté
 
-- Convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez le format d'arrivée (avec les
-  apps qui l'utilisent), téléchargez le résultat, un par un ou dans un .zip. Tout se fait sur le poste, sans IA.
+- Cartes d'expérience : une page draw.io dessinée en carte (couloirs ou titres des personas à gauche, phases et
+  étapes en haut, cartes dans la grille) devient une Carte d'expérience Mapline, avec ses alternatives, points de
+  décision, étiquettes, couleurs et flèches. Choix « une Carte d'expérience » de l'option « Chaque page devient ».
+- Le sens inverse : les cartes d'expérience d'un projet Mapline deviennent des pages draw.io, qui se reconvertissent
+  sans perte de structure.
+- Aperçu des cartes d'expérience en tableau (phases, étapes, une ligne par persona).
+
+### Modifié
+
+- L'app s'appelle maintenant ConvertHub : `ConvertHub.exe`, identifiant `converthub` dans Studio Dock (fiche
+  `catalogue/converthub.json`). Le port reste 8150. Les réglages retenus par l'ancienne version ne sont pas repris.
+
+## [0.1.0] — 2026-12-03
+
+### Ajouté
+
+- Convertisseur multiformat de la suite Studio Dock : déposez des fichiers, choisissez l'app où les
+  utiliser ou le format d'arrivée, téléchargez le résultat, un par un ou dans un .zip. Tout se fait sur le poste,
+  sans IA.
 - Schémas draw.io (.drawio, .xml, .drawio.png, .drawio.svg) en projets Mapline : chaque page devient un Flow, une
   Arborescence ou les deux, couleurs comprises, avec le compte rendu de ce qui a été laissé de côté. Mêmes règles
   que le script `drawio-to-mapline` de Mapline.
@@ -37,7 +54,3 @@
 
 - Une page web ouverte dans le navigateur ne peut pas se servir du Convertisseur : seules l'adresse 127.0.0.1
   (ou localhost) et l'interface de l'app sont acceptées.
-
-## [0.1.0]
-
-- Première version, créée depuis le modèle d'app de la suite Studio Dock.

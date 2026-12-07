@@ -1,4 +1,4 @@
-# Convertisseur
+# ConvertHub
 
 App de la suite Studio Dock qui met n'importe quel document au format qu'attendent les autres apps : SpecGen,
 Mapline, DocAnalyser, AuditErgo… Tout se fait sur le poste, **sans IA ni connexion** : le résultat ne dépend que du
@@ -20,7 +20,7 @@ préférées, extensions déjà lisibles telles quelles).
 | --- | --- | --- |
 | **Markdown** `.md` | Word, PDF, PowerPoint, Excel, CSV, HTML, texte, schémas draw.io, projets Mapline | SpecGen, DocAnalyser |
 | **Projet Mapline** `.mapline` | Schémas draw.io (`.drawio`, `.dio`, `.xml`, `.drawio.png`, `.drawio.svg`) | Mapline |
-| **Schéma draw.io** `.drawio` | Projets Mapline (Flows, Arborescences) ; images exportées de draw.io avec le schéma | draw.io |
+| **Schéma draw.io** `.drawio` | Projets Mapline (cartes d'expérience, Flows, Arborescences) ; images exportées de draw.io avec le schéma | draw.io |
 | **Document Word** `.docx` | Markdown et tout ce qui se convertit en Markdown | Word |
 | **Page HTML** `.html` | Markdown et tout ce qui se convertit en Markdown (schémas Mermaid dessinés) | Navigateur |
 | **Classeur Excel** `.xlsx` | CSV, JSON | AuditErgo, Excel |
@@ -42,8 +42,22 @@ Portage du script `scripts/drawio-to-mapline.mjs` de Mapline, avec les mêmes r�
 - Laissés de côté et signalés : textes seuls et conteneurs non reliés, flèches sans forme à un bout, images, tailles
   et polices.
 
-Le sens inverse (Mapline → draw.io) dessine chaque Flow et chaque Arborescence sur une page draw.io ; le schéma
-obtenu se reconvertit en `.mapline` sans perte de structure.
+En plus du script de Mapline (`backend/conversions/drawio_carte.py`), une page peut devenir une **Carte
+d'expérience**, lue comme une grille :
+
+- les **personas** sont les lignes : couloirs draw.io (« swimlane »), grandes bandes horizontales qui contiennent des
+  cartes, ou à défaut les titres posés dans la colonne de gauche (première ligne : le nom, la suite : le rôle) ;
+- au-dessus, la dernière rangée de titres donne les **étapes**, celle d'avant les **phases** (chaque étape va sous la
+  phase au-dessus d'elle), le reste l'**objectif**. Des titres de ligne « Objectif : … », « Phases », « Étapes »
+  fixent le rôle de leur rangée ;
+- les **cartes** d'une case (persona × étape) : côte à côte, elles ouvrent des colonnes dans l'étape ; l'une sous
+  l'autre, ce sont des alternatives ; un losange est un point de décision ; une dernière ligne « #mot #mot » donne
+  les étiquettes. Les flèches entre cartes deviennent les liens.
+
+Le sens inverse (Mapline → draw.io) dessine chaque carte d'expérience, Flow et Arborescence sur une page draw.io,
+dans cette disposition ; le schéma obtenu se reconvertit en `.mapline` sans perte de structure. Le storyboard, les
+lignes de texte, les notes et les lignes de séparation d'une carte n'ont pas d'équivalent dans draw.io : ils sont
+signalés.
 
 ### Documents → Markdown
 
@@ -71,8 +85,8 @@ start_dev.bat
 ## Contrat de Studio Dock
 
 ```
-Convertisseur.exe [--port 8150] [--no-browser] [--version]
-GET /health -> {"status": "ok", "app": "convertisseur", "name": "Convertisseur", "version": "x.y.z"}
+ConvertHub.exe [--port 8150] [--no-browser] [--version]
+GET /health -> {"status": "ok", "app": "converthub", "name": "ConvertHub", "version": "x.y.z"}
 ```
 
 Port réservé : **8150**. Port imposé déjà pris par une autre application : l'app s'arrête avec le code 2.
@@ -80,9 +94,9 @@ Port réservé : **8150**. Port imposé déjà pris par une autre application : 
 ## Ajouter l'app à Studio Dock
 
 1. Dans Studio Dock, **Préparer pour l'équipe › Applications**, ajoutez l'app avec la fiche de
-   `catalogue/convertisseur.json` (type « S'ouvre dans le navigateur », port 8150, icône `icone/app.svg`), ou
-   copiez cette entrée dans `catalogue.json` du dossier de l'équipe et `icone/app.svg` dans `icons/convertisseur.svg`.
-2. Déposez l'exe de la release dans le sous-dossier `apps/convertisseur/` du dossier de l'équipe.
+   `catalogue/converthub.json` (type « S'ouvre dans le navigateur », port 8150, icône `icone/app.svg`), ou
+   copiez cette entrée dans `catalogue.json` du dossier de l'équipe et `icone/app.svg` dans `icons/converthub.svg`.
+2. Déposez l'exe de la release dans le sous-dossier `apps/converthub/` du dossier de l'équipe.
 
 ## Fabriquer l'exe et publier
 
@@ -103,7 +117,7 @@ Publier : notez les changements dans `CHANGELOG.md` (« Non publié »), puis un
 | `backend/securite.py` | Protection de l'API locale (voir SECURITY.md). |
 | `backend/conversions/` | Le catalogue et les conversions. |
 | `frontend/` | Interface React + Tailwind avec Night Navy. |
-| `catalogue/convertisseur.json` | Fiche de l'app pour le catalogue de Studio Dock. |
+| `catalogue/converthub.json` | Fiche de l'app pour le catalogue de Studio Dock. |
 | `icone/` | Icône de l'app (SVG, petite version, `.ico`, `.icns`). |
 | `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |
 | `.github/workflows/` | Tests à chaque push ; release et exe à la fusion d'une nouvelle version. |

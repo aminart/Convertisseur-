@@ -21,7 +21,8 @@ Studio Dock » ; design system : Night Navy.
 - Une conversion = une `Cible` dans `backend/conversions/__init__.py` (formats de départ, options, fonction) et ses
   tests. L'interface lit le catalogue sur `/api/conversions` : rien à changer côté React pour une nouvelle cible.
 - Conversions reprises d'autres dépôts : `vers_markdown.py`, `drawio_markdown.py`, `mapline_markdown.py` viennent de
-  SpecGen (aminart/SpecGenerator) ; `drawio_mapline.py` est le portage de `scripts/drawio-to-mapline.mjs` de Mapline.
+  SpecGen (aminart/SpecGenerator) ; `drawio_mapline.py` est le portage de `scripts/drawio-to-mapline.mjs` de Mapline (la lecture des cartes
+  d'expérience, `drawio_carte.py`, est propre à ConvertHub).
   Une correction faite ici est à reporter là-bas (et inversement), en gardant les mêmes règles et messages.
 - Sécurité : `backend/securite.py` (hôte local, même origine, en-têtes) ; tests avec
   `TestClient(app, base_url="http://127.0.0.1")`. Voir SECURITY.md.

@@ -40,7 +40,7 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("hashchange", suivre);
   }, []);
 
-  const nom = sante?.name ?? "Convertisseur";
+  const nom = sante?.name ?? "ConvertHub";
   React.useEffect(() => { document.title = nom; }, [nom]);
 
   return (
@@ -103,7 +103,7 @@ const APropos: React.FC<{ sante: Sante | null }> = ({ sante }) => (
     <div className="nn-page-head">
       <div>
         <h1 className="nn-page-title">À propos</h1>
-        <p className="nn-page-subtitle">Le convertisseur de la suite Studio Dock.</p>
+        <p className="nn-page-subtitle">Le convertisseur multiformat de la suite Studio Dock.</p>
       </div>
     </div>
     <dl className="nn-card m-0 grid gap-x-6 gap-y-3 p-6 text-sm" style={{ gridTemplateColumns: "180px minmax(0, 1fr)" }}>

@@ -266,8 +266,65 @@ const Arbre: React.FC<{ ecrans: Ecran[] }> = ({ ecrans }) => (
 
 const TYPES_DOC: Record<string, string> = { "mission-map": "Carte d'expérience", persona: "Fiche persona", "persona-links": "Liens personas" };
 
+/** Carte d'expérience : les phases et les étapes en tête, une ligne par persona, les cartes de chaque case. */
+const CarteMapline: React.FC<{ carte: any }> = ({ carte }) => {
+  const etapes: { id: string; title: string; slots: string[] }[] = carte.steps ?? [];
+  const personas: { id: string; name: string; role?: string }[] = carte.personas ?? [];
+  const phases: { title: string; span: number }[] = carte.phases ?? [];
+  const activites: Record<string, { text?: string; kind?: string }> = carte.activities ?? {};
+  const colonnes = etapes.flatMap((e) => (e.slots.length ? e.slots : [`${e.id}-0`]).map((slot) => ({ etape: e, slot })));
+  const largeur = (e: { slots: string[] }) => Math.max(1, e.slots.length);
+  const cartes = (personaId: string, slot: string) => {
+    const cle = `${personaId}:${slot}`;
+    return Object.keys(activites).filter((k) => k === cle || k.startsWith(`${cle}:b`)).sort().map((k) => activites[k]);
+  };
+  let debut = 0;
+  return (
+    <div className="flex flex-col gap-2">
+      {carte.objective && <p className="m-0 text-[13px] text-ink-body"><span className="font-bold text-ink">Objectif :</span> {carte.objective}</p>}
+      <div className="overflow-auto">
+        <table className="apercu-tableau m-0">
+          <thead>
+            {phases.some((p) => p.title) && (
+              <tr>
+                <th scope="col" />
+                {phases.map((p, i) => {
+                  const span = etapes.slice(debut, debut + p.span).reduce((n, e) => n + largeur(e), 0);
+                  debut += p.span;
+                  return <th key={i} scope="colgroup" colSpan={span || 1}>{p.title}</th>;
+                })}
+              </tr>
+            )}
+            <tr>
+              <th scope="col" />
+              {etapes.map((e) => <th key={e.id} scope="col" colSpan={largeur(e)}>{e.title}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {personas.map((p) => (
+              <tr key={p.id}>
+                <th scope="row">{p.name || "Persona"}{p.role && <span className="block font-normal text-ink-muted">{p.role}</span>}</th>
+                {colonnes.map(({ slot }) => (
+                  <td key={slot}>
+                    {cartes(p.id, slot).map((a, i) => (
+                      <span key={i} className="block">
+                        {i > 0 && <span className="block text-[12px] text-ink-subtle">ou</span>}
+                        {a.kind === "choice" ? "◇ " : ""}{a.text}
+                      </span>
+                    ))}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
 const ApercuMapline: React.FC<{ texte: string }> = ({ texte }) => {
-  const projet = JSON.parse(texte) as { docs?: { kind?: string; name?: string; flow?: any; sitemap?: any }[] };
+  const projet = JSON.parse(texte) as { docs?: { kind?: string; name?: string; flow?: any; sitemap?: any; map?: any }[] };
   const docs = projet.docs ?? [];
   return (
     <div className={`${cadre} flex flex-col gap-5`}>
@@ -284,7 +341,8 @@ const ApercuMapline: React.FC<{ texte: string }> = ({ texte }) => {
                   <p className="m-0 text-[13px] text-ink-muted">Accessibles partout : {d.sitemap.globals.map((g: Ecran) => g.name).join(", ")}</p>
                 ) : null}
               </>
-            ) : <p className="m-0 text-[13px] text-ink-muted">Pas d'aperçu pour ce type de document.</p>}
+            ) : d.kind === "mission-map" && d.map ? <CarteMapline carte={d.map} />
+            : <p className="m-0 text-[13px] text-ink-muted">Pas d'aperçu pour ce type de document.</p>}
         </section>
       ))}
     </div>

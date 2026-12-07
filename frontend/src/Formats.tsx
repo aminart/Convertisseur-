@@ -12,7 +12,7 @@ export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
       <div className="nn-page-head">
         <div>
           <h1 className="nn-page-title">Formats</h1>
-          <p className="nn-page-subtitle">Ce que le Convertisseur sait faire, et pour quelle app de la suite.</p>
+          <p className="nn-page-subtitle">Ce que ConvertHub sait faire, et pour quelle app de la suite.</p>
         </div>
       </div>
 
