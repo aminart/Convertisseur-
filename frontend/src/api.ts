@@ -8,8 +8,8 @@ export interface Choix {
 export interface Option {
   id: string;
   libelle: string;
-  type: "choix" | "case" | "fichier";
-  defaut: string | boolean | null;
+  type: "choix" | "case" | "nombre" | "fichier";
+  defaut: string | boolean | number | null;
   aide: string;
   choix: Choix[];
   /** Pour « fichier » : extensions acceptées (un modèle, envoyé avec chaque conversion). */
@@ -57,7 +57,8 @@ export interface Resultat {
   apercu_tronque: boolean;
 }
 
-export type Valeurs = Record<string, string | boolean>;
+export type Valeur = string | boolean | number;
+export type Valeurs = Record<string, Valeur>;
 
 /** Erreur renvoyée par le serveur : un message pour la personne, et le détail technique à part. */
 export class ErreurApi extends Error {

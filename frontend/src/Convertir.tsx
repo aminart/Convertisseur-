@@ -1,6 +1,6 @@
 import React from "react";
 import {
-  Catalogue, Cible, Destination, ErreurApi, FichierConverti, Option, Resultat, Valeurs,
+  Catalogue, Cible, Destination, ErreurApi, FichierConverti, Option, Resultat, Valeur, Valeurs,
   analyser, convertir, extensionDe, fichierTelQuel, taille, telecharger, telechargerTout,
 } from "./api";
 import { Apercu, aUnApercu } from "./Apercus";
@@ -41,7 +41,7 @@ type Plan =
 let compteur = 0;
 
 const valeursParDefaut = (cible: Cible): Valeurs =>
-  Object.fromEntries(cible.options.filter((o) => o.type !== "fichier").map((o) => [o.id, o.defaut as string | boolean]));
+  Object.fromEntries(cible.options.filter((o) => o.type !== "fichier").map((o) => [o.id, o.defaut as Valeur]));
 /** Une conversion qui a besoin d'un second fichier (un modèle) : son option. */
 const optionFichier = (cible: Cible) => cible.options.find((o) => o.type === "fichier") ?? null;
 
@@ -51,7 +51,10 @@ function optionsDepart(catalogue: Catalogue, retenues: Record<string, Valeurs> |
     const valeurs = valeursParDefaut(c);
     for (const o of c.options.filter((x) => x.type !== "fichier")) {
       const v = retenues?.[c.id]?.[o.id];
-      if (o.type === "case" ? typeof v === "boolean" : o.choix.some((ch) => ch.valeur === v)) valeurs[o.id] = v as string | boolean;
+      const valable = o.type === "case" ? typeof v === "boolean"
+        : o.type === "nombre" ? typeof v === "number" && Number.isInteger(v) && v >= 1
+        : o.choix.some((ch) => ch.valeur === v);
+      if (valable) valeurs[o.id] = v as Valeur;
     }
     return [c.id, valeurs];
   }));
@@ -186,7 +189,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   };
   const archivable = fichiersConvertis.length > 0 && fichiersConvertis.length + prets.length > 1;
 
-  const changerOption = (cible: Cible, id: string, valeur: string | boolean) =>
+  const changerOption = (cible: Cible, id: string, valeur: Valeur) =>
     setOptions((o) => ({ ...o, [cible.id]: { ...o[cible.id], [id]: valeur } }));
 
   const libelleBouton = enCours ? `Conversion… ${progression!.fait}/${progression!.total}`
@@ -313,8 +316,9 @@ const ChoixFormat: React.FC<{ cibles: Cible[]; choisie: string | null; compte: (
   </div>
 );
 
-const ChampOption: React.FC<{ cible: Cible; option: Option; valeur: string | boolean; onChange: (v: string | boolean) => void }> = ({ cible, option, valeur, onChange }) => {
+const ChampOption: React.FC<{ cible: Cible; option: Option; valeur: Valeur; onChange: (v: Valeur) => void }> = ({ cible, option, valeur, onChange }) => {
   const id = `option-${cible.id}-${option.id}`;
+  if (option.type === "nombre") return <ChampNombre id={id} option={option} valeur={Number(valeur)} onChange={onChange} />;
   if (option.type === "case") {
     return (
       <label className="nn-check" htmlFor={id}>
@@ -333,6 +337,26 @@ const ChampOption: React.FC<{ cible: Cible; option: Option; valeur: string | boo
         aria-describedby={option.aide ? `${id}-aide` : undefined}>
         {option.choix.map((c) => <option key={c.valeur} value={c.valeur}>{c.libelle}</option>)}
       </select>
+      {option.aide && <span id={`${id}-aide`} className="text-[13px] text-ink-muted">{option.aide}</span>}
+    </div>
+  );
+};
+
+/** Un nombre entier à partir de 1 ; le champ peut être vide le temps de la saisie (la dernière valeur valable reste). */
+const ChampNombre: React.FC<{ id: string; option: Option; valeur: number; onChange: (v: number) => void }> = ({ id, option, valeur, onChange }) => {
+  const [saisie, setSaisie] = React.useState(String(valeur));
+  React.useEffect(() => setSaisie(String(valeur)), [valeur]);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-ink">{option.libelle}</label>
+      <input id={id} type="number" min={1} step={1} inputMode="numeric" className="nn-input w-28" value={saisie}
+        aria-describedby={option.aide ? `${id}-aide` : undefined}
+        onChange={(e) => {
+          setSaisie(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isInteger(n) && n >= 1) onChange(n);
+        }}
+        onBlur={() => setSaisie(String(valeur))} />
       {option.aide && <span id={`${id}-aide`} className="text-[13px] text-ink-muted">{option.aide}</span>}
     </div>
   );

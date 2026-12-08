@@ -329,7 +329,71 @@ class _Notes:
                 tpl[0]._blob = etree.tostring(tpl[1], xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
-def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str, garder: bool = False) -> tuple[bytes, list[str], list[str]]:
+def _actif(el) -> bool:
+    return el is not None and el.get(qn("w:val")) not in ("0", "false", "off")
+
+
+def _pages(elements) -> tuple[list[int], int]:
+    """Page où commence chaque élément du corps, et nombre de pages.
+
+    Un fichier Word ne contient pas ses pages : on suit les marques que Word enregistre là où chaque page commençait au
+    dernier affichage. Sans elles (fichier fait par un autre outil), on compte les sauts de page et de section."""
+    rendus = any(True for el in elements for _ in el.iter(qn("w:lastRenderedPageBreak")))
+    page, debuts = 1, []
+    for i, el in enumerate(elements):
+        if rendus:
+            texte_vu, au_debut, n = False, False, 0
+            for x in el.iter():
+                if x.tag == qn("w:t") and (x.text or "").strip():
+                    texte_vu = True
+                elif x.tag == qn("w:lastRenderedPageBreak"):
+                    au_debut = au_debut or (not texte_vu and n == 0)
+                    n += 1
+            if au_debut:
+                page += 1
+                n -= 1
+            debuts.append(page)
+            page += n
+            continue
+        ppr = el.find(qn("w:pPr"))
+        if i and ppr is not None and _actif(ppr.find(qn("w:pageBreakBefore"))):
+            page += 1
+        debuts.append(page)
+        page += sum(1 for br in el.iter(qn("w:br")) if br.get(qn("w:type")) == "page")
+        page += sum(1 for sect in el.iter(qn("w:sectPr")) if _val(sect, "w:type") != "continuous")
+    return debuts, page
+
+
+def _finit_par_un_saut(el) -> bool:
+    """L'élément se termine par un saut de page ou de section : la suite commence d'elle-même sur une nouvelle page."""
+    ppr = el.find(qn("w:pPr"))
+    if ppr is not None and ppr.find(qn("w:sectPr")) is not None and _val(ppr.find(qn("w:sectPr")), "w:type") != "continuous":
+        return True
+    dernier = None
+    for x in el.iter(qn("w:br"), qn("w:t")):
+        dernier = x if x.tag == qn("w:br") and x.get(qn("w:type")) == "page" else (dernier if not (x.text or "").strip() else None)
+    return dernier is not None
+
+
+def _garder_debut(corps, sect_modele, debut: int) -> tuple[int, int]:
+    """Garde les pages du modèle avant la page « debut » (couverture, sommaire…) et retire le reste.
+
+    Rend (pages gardées, pages du modèle)."""
+    elements = [e for e in corps if e is not sect_modele]
+    debuts, total = _pages(elements)
+    gardes = [e for e, p in zip(elements, debuts) if p < debut] if debut > 1 else []
+    for el in elements:
+        if el not in gardes:
+            corps.remove(el)
+    if gardes and not _finit_par_un_saut(gardes[-1]):
+        saut = etree.SubElement(corps, qn("w:p"))
+        etree.SubElement(etree.SubElement(saut, qn("w:r")), qn("w:br")).set(qn("w:type"), "page")
+        gardes[-1].addnext(saut)
+    return (min(debut - 1, total) if gardes else 0), total
+
+
+def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str, garder: bool = False,
+                          debut: int = 1) -> tuple[bytes, list[str], list[str]]:
     source = Document(ouvrir_ooxml(document, "Ce document Word", "wordprocessingml.template.main+xml", "wordprocessingml.document.main+xml"))
     try:
         cible = Document(ouvrir_ooxml(modele, f"Le modèle « {nom_modele} »", "wordprocessingml.template.main+xml",
@@ -341,9 +405,7 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str, garde
 
     corps_tpl = cible.element.body
     sect_modele = corps_tpl.find(qn("w:sectPr"))
-    for enfant in list(corps_tpl):
-        if enfant is not sect_modele:
-            corps_tpl.remove(enfant)
+    pages_gardees, pages_modele = _garder_debut(corps_tpl, sect_modele, debut)
 
     listes = _Listes(source, cible)
     styles = _Styles(source, cible, listes, garder)
@@ -397,6 +459,11 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str, garde
     rapport = [f"Document remis dans le modèle « {nom_modele} » : {compte['p']} paragraphe(s), {compte['tbl']} tableau(x), "
                f"{images} image(s). Styles, polices, marges, en-têtes et pieds de page viennent du modèle."]
     avertissements = []
+    if pages_gardees:
+        rapport.append(f"Page(s) 1 à {pages_gardees} du modèle gardée(s) ; le document commence page {pages_gardees + 1}."
+                       if pages_gardees > 1 else "Page 1 du modèle gardée ; le document commence page 2.")
+    if debut > pages_modele + 1:
+        avertissements.append(f"Le modèle n'a que {pages_modele} page(s) : le document commence juste après, page {pages_modele + 1}.")
     if styles.derives:
         liste = ", ".join(f"« {a} » → « {b} »" for a, b in list(styles.derives.items())[:8])
         avertissements.append(f"Styles absents du modèle, remplacés par le plus proche : {liste}"

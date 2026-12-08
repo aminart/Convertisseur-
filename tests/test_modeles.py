@@ -97,6 +97,47 @@ def test_word_garder_la_mise_en_forme_et_modele_dotx():
     assert avertissements == ["Styles absents du modèle, repris du document : « Mon encadré »."]
 
 
+def _modele_avec_couverture(marques: bool) -> bytes:
+    """Couverture (page 1), sommaire (page 2), texte d'exemple (page 3) : séparés par des sauts de page, ou seulement
+    par les marques que Word enregistre là où chaque page commençait (sans saut : le texte débordait)."""
+    from docx.enum.text import WD_BREAK
+    from docx.oxml.ns import qn
+    from lxml import etree
+
+    t = Document()
+    t.styles["Normal"].font.name = "Georgia"
+    pages = [["COUVERTURE", "Sous-titre de couverture"], ["SOMMAIRE"], ["Texte d'exemple du modèle", "suite"]]
+    for i, textes in enumerate(pages):
+        for j, texte in enumerate(textes):
+            p = t.add_paragraph()
+            if marques and i and not j:
+                etree.SubElement(etree.SubElement(p._p, qn("w:r")), qn("w:lastRenderedPageBreak"))
+            p.add_run(texte)
+        if not marques and i < len(pages) - 1:
+            t.paragraphs[-1].add_run().add_break(WD_BREAK.PAGE)
+    return _octets(t)
+
+
+@pytest.mark.parametrize("marques", [False, True])
+def test_word_commence_a_la_page_3(marques):
+    sortie, rapport, avertissements = appliquer_modele_word(_document_word(), _modele_avec_couverture(marques), "charte.docx", debut=3)
+    textes = [p.text for p in Document(io.BytesIO(sortie)).paragraphs]
+    assert textes[:2] == ["COUVERTURE", "Sous-titre de couverture"] and "SOMMAIRE" in textes and "Mon titre" in textes
+    assert "Texte d'exemple du modèle" not in textes and "suite" not in textes
+    assert textes.index("Mon titre") > textes.index("SOMMAIRE")
+    assert "Page(s) 1 à 2 du modèle gardée(s) ; le document commence page 3." in rapport
+    # le document commence bien sur une nouvelle page : un saut, ajouté s'il n'y en avait pas
+    xml = Document(io.BytesIO(sortie)).element.body.xml
+    assert xml.index('w:type="page"', xml.index("SOMMAIRE")) < xml.index("Mon titre")
+
+
+def test_word_page_au_dela_du_modele():
+    sortie, _, avertissements = appliquer_modele_word(_document_word(), _modele_avec_couverture(False), "charte.docx", debut=9)
+    textes = [p.text for p in Document(io.BytesIO(sortie)).paragraphs]
+    assert "Texte d'exemple du modèle" in textes and textes.index("Mon titre") > textes.index("suite")
+    assert "Le modèle n'a que 3 page(s) : le document commence juste après, page 4." in avertissements
+
+
 def test_word_modele_illisible():
     with pytest.raises(ModeleIllisible, match="Le modèle « x.dotx » n'est pas lisible"):
         appliquer_modele_word(_document_word(), b"pas un zip", "x.dotx")
@@ -159,6 +200,16 @@ def test_ppt_au_modele():
     assert "2 diapositive(s) d'exemple du modèle retirée(s)." in rapport and avertissements == []
 
 
+def test_ppt_commence_a_la_diapositive_2():
+    sortie, rapport, avertissements = appliquer_modele_ppt(_document_ppt(), _modele_ppt(), "charte.pptx", debut=2)
+    o = Presentation(io.BytesIO(sortie))
+    # le modèle a 2 diapositives : la 1re (vide) gardée, celle d'exemple retirée
+    assert len(o.slides) == 4 and _textes(o.slides[1])[0] == "Ma présentation"
+    assert "Diapositive 1 du modèle gardée ; le document commence diapositive 2." in rapport
+    _, _, avertissements = appliquer_modele_ppt(_document_ppt(), _modele_ppt(), "charte.pptx", debut=5)
+    assert avertissements == ["Le modèle n'a que 2 diapositive(s) : le document commence juste après, diapositive 3."]
+
+
 def test_ppt_modele_potx_et_mise_en_forme_gardee():
     modele = _en_modele(_modele_ppt(), "presentationml.presentation.main+xml", "presentationml.template.main+xml")
     sortie, _, _ = appliquer_modele_ppt(_document_ppt(), modele, "charte.potx", garder=True)
@@ -169,7 +220,11 @@ def test_ppt_modele_potx_et_mise_en_forme_gardee():
 # --- Catalogue et API -----------------------------------------------------------------------------------------
 
 def test_catalogue_et_options():
-    assert PAR_ID["docx-modele"].lire_options({"modele": "ignoré", "garder": True}) == {"garder": True}
+    assert PAR_ID["docx-modele"].lire_options({"modele": "ignoré", "garder": True}) == {"debut": 1, "garder": True}
+    assert PAR_ID["pptx-modele"].lire_options({"debut": "3"})["debut"] == 3
+    for mauvais in (0, -2, "deux", True, 1.5):
+        with pytest.raises(ValueError, match="nombre entier"):
+            PAR_ID["docx-modele"].lire_options({"debut": mauvais})
 
 
 def test_api_word_au_modele(client):

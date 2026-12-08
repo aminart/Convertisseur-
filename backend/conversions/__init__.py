@@ -40,7 +40,7 @@ class Choix:
 class Option:
     id: str
     libelle: str
-    type: str  # "choix", "case" ou "fichier" (un second fichier envoyé avec chaque conversion, comme un modèle)
+    type: str  # "choix", "case", "nombre" (entier à partir de 1) ou "fichier" (un second fichier, comme un modèle)
     defaut: Any
     choix: tuple[Choix, ...] = ()
     aide: str = ""
@@ -68,6 +68,11 @@ class Cible:
             valeur = brutes.get(option.id, option.defaut)
             if option.type == "case":
                 valeur = bool(valeur)
+            elif option.type == "nombre":
+                if isinstance(valeur, bool) or not isinstance(valeur, (int, str)) or not str(valeur).strip().isdigit() \
+                        or not 1 <= int(valeur) <= 9999:
+                    raise ValueError(f"Option « {option.libelle} » : un nombre entier à partir de 1 est attendu ({valeur}).")
+                valeur = int(valeur)
             elif valeur not in [c.valeur for c in option.choix]:
                 raise ValueError(f"Option « {option.libelle} » : valeur inconnue ({valeur}).")
             lues[option.id] = valeur
@@ -104,7 +109,7 @@ def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Re
 def _au_modele(appliquer: Callable[..., tuple[bytes, list[str], list[str]]]) -> Callable[[bytes, str, str, dict[str, Any]], Resultat]:
     def convertir(content: bytes, extension: str, stem: str, options: dict[str, Any]) -> Resultat:
         nom_modele, modele = options_modele(options)
-        sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("garder", False))
+        sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("garder", False), options.get("debut", 1))
         try:  # aperçu : le texte du résultat
             apercu = convert_to_markdown(sortie, extension, stem)
         except Exception:
@@ -255,6 +260,10 @@ CIBLES: tuple[Cible, ...] = (
         (
             Option("modele", "Modèle Word", "fichier", None, accepte=(".dotx", ".docx"),
                    aide="Un modèle (.dotx) ou un document Word déjà à la charte (.docx) : son texte n'est pas repris."),
+            Option("debut", "Le document commence à la page", "nombre", 1,
+                   aide="1 : tout le texte du modèle est remplacé. 3 : les pages 1 et 2 du modèle (couverture, sommaire…) "
+                        "sont gardées et le document vient ensuite. Les pages sont celles du modèle tel que Word l'a "
+                        "enregistré, ou à défaut ses sauts de page."),
             _GARDER,
         ),
     ),
@@ -265,7 +274,10 @@ CIBLES: tuple[Cible, ...] = (
         ("PowerPoint",), frozenset({".pptx"}), _au_modele(appliquer_modele_ppt),
         (
             Option("modele", "Modèle PowerPoint", "fichier", None, accepte=(".potx", ".pptx"),
-                   aide="Un modèle (.potx) ou une présentation déjà à la charte (.pptx) : ses diapositives sont retirées."),
+                   aide="Un modèle (.potx) ou une présentation déjà à la charte (.pptx) : ses diapositives d'exemple sont retirées."),
+            Option("debut", "Le document commence à la diapositive", "nombre", 1,
+                   aide="1 : toutes les diapositives du modèle sont retirées. 3 : les diapositives 1 et 2 du modèle "
+                        "(couverture, sommaire…) sont gardées et celles du document viennent ensuite."),
             _GARDER,
         ),
     ),

@@ -83,6 +83,11 @@ dépend que du document et du modèle.
   de diapositive) ; ses diapositives d'exemple sont retirées. Chaque diapositive prend la disposition du même nom, sinon
   celle qui a les mêmes zones (titre, sous-titre, contenu, image). Titres et textes vont dans les zones du modèle ;
   images, tableaux, formes libres et notes suivent, à l'échelle sans déformation si la taille change.
+- **À partir de quelle page** : l'option « Le document commence à la page » (« à la diapositive » pour PowerPoint)
+  garde les premières pages du modèle (couverture, sommaire, mentions…) et place le document après. Un fichier Word
+  ne contient pas ses pages : on suit les marques que Word enregistre là où chaque page commençait au dernier
+  affichage, ou à défaut les sauts de page et de section du modèle. Un saut de page est ajouté si besoin pour que le
+  document commence sur une nouvelle page.
 - **Mise en forme manuelle** : polices, tailles et couleurs posées à la main sont retirées pour que le modèle décide ;
   la case « Garder la mise en forme manuelle » les conserve (et reprend les styles absents du modèle tels quels). Le
   gras, l'italique et le souligné restent toujours.

@@ -212,7 +212,8 @@ def _placer(element, zone) -> None:
     ext.set("cy", str(nh))
 
 
-def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder: bool = False) -> tuple[bytes, list[str], list[str]]:
+def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder: bool = False,
+                         debut: int = 1) -> tuple[bytes, list[str], list[str]]:
     source = Presentation(ouvrir_ooxml(document, "Cette présentation", "presentationml.template.main+xml",
                                        "presentationml.presentation.main+xml"))
     try:
@@ -223,10 +224,12 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder
             raise
         raise ModeleIllisible(f"Le modèle « {nom_modele} » n'est pas un modèle ou une présentation PowerPoint (.potx ou .pptx).") from exc
 
-    # Diapositives d'exemple du modèle retirées (et les sections qui les citaient)
+    # Diapositives du modèle gardées avant « debut » (couverture…), les autres retirées (et les sections qui les citaient)
     liste = cible.slides._sldIdLst
-    exemples = len(liste)
-    for sld in list(liste):
+    total_modele = len(liste)
+    gardees = min(debut - 1, total_modele)
+    exemples = total_modele - gardees
+    for sld in list(liste)[gardees:]:
         rid = sld.get(f"{_RELS}id")
         liste.remove(sld)
         cible.part.drop_rel(rid)
@@ -323,6 +326,12 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder
     if detail:
         rapport.append(f"Dispositions utilisées : {detail}.")
     avertissements = []
+    if gardees:
+        rapport.append(f"Diapositive(s) 1 à {gardees} du modèle gardée(s) ; le document commence diapositive {gardees + 1}."
+                       if gardees > 1 else "Diapositive 1 du modèle gardée ; le document commence diapositive 2.")
+    if debut > total_modele + 1:
+        avertissements.append(f"Le modèle n'a que {total_modele} diapositive(s) : le document commence juste après, "
+                              f"diapositive {total_modele + 1}.")
     if exemples:
         rapport.append(f"{exemples} diapositive(s) d'exemple du modèle retirée(s).")
     if hors_zone:

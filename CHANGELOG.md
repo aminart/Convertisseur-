@@ -8,6 +8,8 @@
   un modèle (`.dotx`/`.docx` ou `.potx`/`.pptx`) dans les options, et leur contenu est remis dans les styles, en-têtes,
   masques, dispositions et thème du modèle. Titres, listes, tableaux, images, notes suivent ; ce qui ne peut pas
   suivre (graphiques, SmartArt…) est signalé. Case « Garder la mise en forme manuelle ».
+- Option « Le document commence à la page » (ou « à la diapositive ») : les premières pages du modèle (couverture,
+  sommaire…) sont gardées et le document vient ensuite.
 - Les options d'une conversion peuvent demander un second fichier (le modèle), envoyé avec chaque conversion.
 
 ## [0.3.0] — 2026-12-07
