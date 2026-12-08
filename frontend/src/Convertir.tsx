@@ -40,13 +40,16 @@ type Plan =
 
 let compteur = 0;
 
-const valeursParDefaut = (cible: Cible): Valeurs => Object.fromEntries(cible.options.map((o) => [o.id, o.defaut]));
+const valeursParDefaut = (cible: Cible): Valeurs =>
+  Object.fromEntries(cible.options.filter((o) => o.type !== "fichier").map((o) => [o.id, o.defaut as string | boolean]));
+/** Une conversion qui a besoin d'un second fichier (un modèle) : son option. */
+const optionFichier = (cible: Cible) => cible.options.find((o) => o.type === "fichier") ?? null;
 
 /** Les options retenues la dernière fois, quand elles sont encore valables. */
 function optionsDepart(catalogue: Catalogue, retenues: Record<string, Valeurs> | undefined): Record<string, Valeurs> {
   return Object.fromEntries(catalogue.cibles.map((c) => {
     const valeurs = valeursParDefaut(c);
-    for (const o of c.options) {
+    for (const o of c.options.filter((x) => x.type !== "fichier")) {
       const v = retenues?.[c.id]?.[o.id];
       if (o.type === "case" ? typeof v === "boolean" : o.choix.some((ch) => ch.valeur === v)) valeurs[o.id] = v as string | boolean;
     }
@@ -54,7 +57,10 @@ function optionsDepart(catalogue: Catalogue, retenues: Record<string, Valeurs> |
   }));
 }
 
-const signatureDe = (cible: Cible, options: Record<string, Valeurs>) => `${cible.id}|${JSON.stringify(options[cible.id])}`;
+const signatureDe = (cible: Cible, options: Record<string, Valeurs>, modeles: Record<string, File | null>) => {
+  const m = modeles[cible.id];
+  return `${cible.id}|${JSON.stringify(options[cible.id])}|${m ? `${m.name}:${m.size}:${m.lastModified}` : ""}`;
+};
 const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
 
 export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
@@ -66,6 +72,9 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   const [cibleManuelle, setCibleManuelle] = React.useState<string | null>(() =>
     catalogue.cibles.some((c) => c.id === retenus.cibleManuelle) ? retenus.cibleManuelle! : null);
   const [options, setOptions] = React.useState(() => optionsDepart(catalogue, retenus.options));
+  // Modèles choisis pour cette session (un fichier ne se retient pas d'une visite à l'autre)
+  const [modeles, setModeles] = React.useState<Record<string, File | null>>({});
+  const manqueModele = (c: Cible) => optionFichier(c) !== null && !modeles[c.id];
   const [progression, setProgression] = React.useState<{ fait: number; total: number } | null>(null);
   const [erreurArchive, setErreurArchive] = React.useState<string | null>(null);
   const enCours = progression !== null;
@@ -122,14 +131,15 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
 
   const lignes = entrees.map((e) => {
     const plan = planDe(e);
-    const signature = plan.type === "convertir" ? signatureDe(plan.cible, options) : null;
+    const signature = plan.type === "convertir" ? signatureDe(plan.cible, options, modeles) : null;
     const fait = e.etat.etape === "ok" || e.etat.etape === "erreur";
     const perime = fait && (e.etat as { signature: string }).signature !== signature;
     return { entree: e, plan, signature, perime };
   });
 
   // Les conversions sont déterministes : un échec avec les mêmes réglages échouerait de nouveau, on ne le relance pas
-  const aConvertir = lignes.filter((l) => l.plan.type === "convertir" && (l.entree.etat.etape === "attente" || l.perime));
+  const aConvertir = lignes.filter((l) => l.plan.type === "convertir" && !manqueModele(l.plan.cible)
+    && (l.entree.etat.etape === "attente" || l.perime));
   const ciblesUtilisees = [...new Map(lignes.flatMap((l) => (l.plan.type === "convertir" ? [[l.plan.cible.id, l.plan.cible]] as const : []))).values()];
   const ciblesAvecOptions = (ciblesUtilisees.length ? ciblesUtilisees : destination ? [] : cibleAutre ? [cibleAutre] : [])
     .filter((c) => c.options.length);
@@ -154,7 +164,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
     for (const [i, t] of travail.entries()) {
       modifier(t.cle, { etat: { etape: "en-cours" } });
       try {
-        const resultat = await convertir(t.fichier, t.cible.id, options[t.cible.id]);
+        const resultat = await convertir(t.fichier, t.cible.id, options[t.cible.id], modeles[t.cible.id] ?? null);
         modifier(t.cle, { etat: { etape: "ok", resultat, signature: t.signature } });
       } catch (err) {
         modifier(t.cle, { etat: { etape: "erreur", signature: t.signature,
@@ -218,7 +228,10 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             <fieldset key={c.id} className="nn-card m-0 flex flex-col gap-4 p-5" disabled={enCours}>
               <legend className="float-left mb-1 w-full p-0 text-sm font-bold text-ink">Options · {c.libelle}</legend>
               {c.options.map((o) => (
-                <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
+                o.type === "fichier"
+                  ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null}
+                      onChange={(f) => setModeles((m) => ({ ...m, [c.id]: f }))} />
+                  : <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
               ))}
             </fieldset>
           ))}
@@ -247,6 +260,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {lignes.map(({ entree, plan, perime }) => (
                 <LigneFichier key={entree.cle} entree={entree} plan={plan} perime={perime} destination={destination} parId={parId}
+                  manqueModele={plan.type === "convertir" && manqueModele(plan.cible)}
                   desactive={enCours} onChoix={(choix) => modifier(entree.cle, { choix })}
                   onRetirer={() => setEntrees((liste) => liste.filter((e) => e.cle !== entree.cle))} />
               ))}
@@ -319,6 +333,33 @@ const ChampOption: React.FC<{ cible: Cible; option: Option; valeur: string | boo
         aria-describedby={option.aide ? `${id}-aide` : undefined}>
         {option.choix.map((c) => <option key={c.valeur} value={c.valeur}>{c.libelle}</option>)}
       </select>
+      {option.aide && <span id={`${id}-aide`} className="text-[13px] text-ink-muted">{option.aide}</span>}
+    </div>
+  );
+};
+
+/** Le modèle (second fichier) d'une conversion : choisi une fois, utilisé pour tous les fichiers. */
+const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null; onChange: (f: File | null) => void }> = ({ cible, option, fichier, onChange }) => {
+  const id = `option-${cible.id}-${option.id}`;
+  const champ = React.useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span id={`${id}-titre`} className="text-sm font-medium text-ink">{option.libelle}</span>
+      {fichier ? (
+        <div className="flex items-center gap-2 rounded border border-line bg-surface px-3 py-2">
+          <IconeFichier extension={extensionDe(fichier.name)} />
+          <span className="min-w-0 flex-1 truncate text-sm text-ink" title={fichier.name}>{fichier.name}</span>
+          <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => champ.current?.click()}>
+            Changer
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="nn-btn nn-btn-secondary" aria-describedby={`${id}-titre ${id}-aide`} onClick={() => champ.current?.click()}>
+          Choisir le modèle ({option.accepte.join(", ")})
+        </button>
+      )}
+      <input ref={champ} id={id} type="file" accept={option.accepte.join(",")} className="hidden" aria-labelledby={`${id}-titre`}
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) onChange(f); e.target.value = ""; }} />
       {option.aide && <span id={`${id}-aide`} className="text-[13px] text-ink-muted">{option.aide}</span>}
     </div>
   );
@@ -405,8 +446,8 @@ const Depot: React.FC<{ accept: string; compact: boolean; tailleMax: number; onF
 
 const LigneFichier: React.FC<{
   entree: Entree; plan: Plan; perime: boolean; destination: Destination | null; parId: Map<string, Cible>;
-  desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
-}> = ({ entree, plan, perime, destination, parId, desactive, onChoix, onRetirer }) => {
+  manqueModele: boolean; desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
+}> = ({ entree, plan, perime, destination, parId, manqueModele, desactive, onChoix, onRetirer }) => {
   const { fichier, cibles, etat } = entree;
   const ext = extensionDe(fichier.name);
   const pourQui = destination ? destination.nom : null;
@@ -419,6 +460,7 @@ const LigneFichier: React.FC<{
   else if (plan.type === "ignore") statut = <span className="text-ink-subtle">Ne sera pas converti</span>;
   else if (plan.type === "inutilisable") statut = <span className="text-ink-subtle">{pourQui ? `Pas utile pour ${pourQui} : choisissez une conversion` : "Ne se convertit pas dans ce format"}</span>;
   else if (etat.etape === "en-cours") statut = <span className="text-accent">Conversion en {plan.cible.libelle}…</span>;
+  else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">→ {plan.cible.libelle} : choisissez le modèle à droite</span>;
   else if (perime) statut = <span className="nn-chip nn-chip-warning">Réglages modifiés : à refaire</span>;
   else if (etat.etape === "ok") statut = <span className="nn-chip nn-chip-success">Converti en {plan.cible.libelle}</span>;
   else if (etat.etape === "erreur") statut = <span className="nn-chip nn-chip-danger">Échec</span>;

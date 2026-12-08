@@ -12,6 +12,8 @@ from .drawio_fichier import NotADrawioFile, looks_like_drawio_image
 from .drawio_mapline import convert_to_bytes as drawio_to_mapline
 from .images import IMAGE_SOURCES, convert_image
 from .mapline_markdown import NotAMaplineFile
+from .modele_ppt import appliquer_modele_ppt
+from .modele_word import appliquer_modele_word, options_modele
 from .tableurs import SEPARATEURS, csv_to_csv, csv_to_json, csv_to_xlsx, decode_text, json_to_csv, json_to_xlsx, xlsx_to_csv, xlsx_to_json
 from .vers_drawio import NotConvertible, extract_drawio, mapline_to_drawio
 from .vers_markdown import SUPPORTED_EXTENSIONS as MARKDOWN_SOURCES, convert_to_markdown
@@ -38,10 +40,11 @@ class Choix:
 class Option:
     id: str
     libelle: str
-    type: str  # "choix" ou "case"
+    type: str  # "choix", "case" ou "fichier" (un second fichier envoyé avec chaque conversion, comme un modèle)
     defaut: Any
     choix: tuple[Choix, ...] = ()
     aide: str = ""
+    accepte: tuple[str, ...] = ()  # pour « fichier » : extensions acceptées
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,8 @@ class Cible:
         """Options reçues de l'interface, vérifiées ; les absentes prennent leur valeur par défaut."""
         lues: dict[str, Any] = {}
         for option in self.options:
+            if option.type == "fichier":  # reçu à part (voir l'API), jamais dans les options en JSON
+                continue
             valeur = brutes.get(option.id, option.defaut)
             if option.type == "case":
                 valeur = bool(valeur)
@@ -94,6 +99,18 @@ def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Re
     if not texte.strip():
         raise ValueError("Aucun texte exploitable n'a été trouvé dans ce fichier.")
     return Resultat([(f"{stem}.html", markdown_to_html(texte, stem))])
+
+
+def _au_modele(appliquer: Callable[..., tuple[bytes, list[str], list[str]]]) -> Callable[[bytes, str, str, dict[str, Any]], Resultat]:
+    def convertir(content: bytes, extension: str, stem: str, options: dict[str, Any]) -> Resultat:
+        nom_modele, modele = options_modele(options)
+        sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("garder", False))
+        try:  # aperçu : le texte du résultat
+            apercu = convert_to_markdown(sortie, extension, stem)
+        except Exception:
+            apercu = None
+        return Resultat([(f"{stem} - mis au modèle{extension}", sortie)], rapport, avertissements, apercu)
+    return convertir
 
 
 def _n(nombre: int, un: str, plusieurs: str) -> str:
@@ -190,6 +207,9 @@ _SEPARATEUR = Option("separateur", "Séparateur", "choix", "point-virgule", (
 ))
 
 _TABLEAUX = frozenset({".csv", ".xlsx", ".json"})
+_GARDER = Option("garder", "Garder la mise en forme manuelle", "case", False,
+                 aide="Polices, tailles et couleurs posées à la main dans le document. Sans cette case, le modèle décide ; "
+                      "le gras, l'italique et le souligné restent toujours.")
 
 CIBLES: tuple[Cible, ...] = (
     Cible(
@@ -226,6 +246,28 @@ CIBLES: tuple[Cible, ...] = (
         "html", "Page HTML", ".html", "Documents",
         "Une page web autonome, lisible dans n'importe quel navigateur, avec les schémas Mermaid dessinés.",
         ("Navigateur",), frozenset((MARKDOWN_SOURCES | {".md"}) - {".html", ".htm"}), _en_html,
+    ),
+    Cible(
+        "docx-modele", "Word mis au modèle", ".docx", "Modèles",
+        "Le contenu du document dans les styles, polices, marges, en-têtes et pieds de page d'un modèle Word. "
+        "Titres, listes, tableaux, images et notes suivent.",
+        ("Word",), frozenset({".docx"}), _au_modele(appliquer_modele_word),
+        (
+            Option("modele", "Modèle Word", "fichier", None, accepte=(".dotx", ".docx"),
+                   aide="Un modèle (.dotx) ou un document Word déjà à la charte (.docx) : son texte n'est pas repris."),
+            _GARDER,
+        ),
+    ),
+    Cible(
+        "pptx-modele", "PowerPoint mis au modèle", ".pptx", "Modèles",
+        "Les diapositives dans le masque, les dispositions, le thème et la taille d'un modèle PowerPoint. "
+        "Titres et textes vont dans les zones du modèle ; images, tableaux et notes suivent.",
+        ("PowerPoint",), frozenset({".pptx"}), _au_modele(appliquer_modele_ppt),
+        (
+            Option("modele", "Modèle PowerPoint", "fichier", None, accepte=(".potx", ".pptx"),
+                   aide="Un modèle (.potx) ou une présentation déjà à la charte (.pptx) : ses diapositives sont retirées."),
+            _GARDER,
+        ),
     ),
     Cible(
         "xlsx", "Classeur Excel", ".xlsx", "Tableaux",

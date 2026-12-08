@@ -17,7 +17,12 @@ const APERCUS = new Set([".md", ".csv", ".json", ".mapline", ".drawio"]);
 
 export const Apercu: React.FC<{ resultat: Resultat }> = ({ resultat }) => {
   const fichier = resultat.fichiers.find((f) => APERCUS.has(extensionDe(f.nom)) || f.type.startsWith("image/"));
-  if (!fichier) return <Texte texte={resultat.apercu ?? ""} tronque={resultat.apercu_tronque} />;
+  if (!fichier) {
+    // Word et PowerPoint : le serveur envoie leur texte en Markdown
+    const office = resultat.apercu && resultat.fichiers.some((f) => [".docx", ".pptx"].includes(extensionDe(f.nom)));
+    if (office) return <Garde texte={resultat.apercu}><ApercuMarkdown texte={resultat.apercu!} /></Garde>;
+    return <Texte texte={resultat.apercu ?? ""} tronque={resultat.apercu_tronque} />;
+  }
   const ext = extensionDe(fichier.nom);
   if (fichier.type.startsWith("image/")) return <ApercuImage fichier={fichier} />;
   return (

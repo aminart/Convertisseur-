@@ -1,0 +1,192 @@
+"""Word et PowerPoint mis au modèle : le contenu du document dans les styles, masques et thème d'un modèle."""
+import copy
+import io
+import zipfile
+
+import pytest
+from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.shared import Pt, RGBColor
+from PIL import Image
+from pptx import Presentation
+from pptx.util import Inches
+
+from conversions import PAR_ID
+from conversions.modele_ppt import appliquer_modele_ppt
+from conversions.modele_word import ModeleIllisible, appliquer_modele_word
+
+
+def _octets(doc) -> bytes:
+    b = io.BytesIO()
+    doc.save(b)
+    return b.getvalue()
+
+
+def _png() -> io.BytesIO:
+    b = io.BytesIO()
+    Image.new("RGB", (40, 20), "blue").save(b, "PNG")
+    b.seek(0)
+    return b
+
+
+def _en_modele(data: bytes, document: str, modele: str) -> bytes:
+    """Un .docx/.pptx transformé en vrai modèle .dotx/.potx (seul le type de contenu change)."""
+    sortie = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as zin, zipfile.ZipFile(sortie, "w") as zout:
+        for nom in zin.namelist():
+            contenu = zin.read(nom)
+            if nom == "[Content_Types].xml":
+                contenu = contenu.replace(document.encode(), modele.encode())
+            zout.writestr(nom, contenu)
+    return sortie.getvalue()
+
+
+# --- Word -----------------------------------------------------------------------------------------------------
+
+def _modele_word() -> bytes:
+    t = Document()
+    t.styles["Normal"].font.name = "Georgia"
+    t.styles["Heading 1"].font.color.rgb = RGBColor(0x1F, 0x2A, 0x6B)
+    t.sections[0].header.paragraphs[0].text = "EN-TÊTE DU MODÈLE"
+    t.add_paragraph("Texte d'exemple du modèle")
+    return _octets(t)
+
+
+def _document_word() -> bytes:
+    d = Document()
+    d.core_properties.title = "Rapport"
+    d.add_heading("Mon titre", 1)
+    p = d.add_paragraph("Un paragraphe ")
+    r = p.add_run("en rouge")
+    r.font.color.rgb, r.font.name, r.font.size, r.bold = RGBColor(255, 0, 0), "Arial", Pt(20), True
+    encadre = d.styles.add_style("Mon encadré", WD_STYLE_TYPE.PARAGRAPH)
+    encadre.base_style = d.styles["Heading 2"]
+    d.add_paragraph("Encadré", style="Mon encadré")
+    d.add_paragraph("puce", style="List Bullet")
+    d.add_table(rows=2, cols=2, style="Table Grid").cell(0, 0).text = "A"
+    d.add_picture(_png())
+    d.sections[0].header.paragraphs[0].text = "ancien en-tête"
+    return _octets(d)
+
+
+def test_word_au_modele():
+    sortie, rapport, avertissements = appliquer_modele_word(_document_word(), _modele_word(), "charte.docx")
+    o = Document(io.BytesIO(sortie))
+    assert [(p.style.name, p.text) for p in o.paragraphs][:4] == [
+        ("Heading 1", "Mon titre"), ("Normal", "Un paragraphe en rouge"), ("Heading 2", "Encadré"), ("List Bullet", "puce")]
+    assert "Texte d'exemple du modèle" not in [p.text for p in o.paragraphs]
+    assert o.sections[0].header.paragraphs[0].text == "EN-TÊTE DU MODÈLE"
+    assert o.styles["Normal"].font.name == "Georgia" and o.styles["Heading 1"].font.color.rgb == RGBColor(0x1F, 0x2A, 0x6B)
+    rouge = o.paragraphs[1].runs[1]
+    assert rouge.bold and rouge.font.name is None and rouge.font.size is None and rouge.font.color.rgb is None
+    assert len(o.tables) == 1 and o.tables[0].cell(0, 0).text == "A" and len(o.inline_shapes) == 1
+    assert o.core_properties.title == "Rapport"
+    assert "1 tableau(x), 1 image(s)" in rapport[0]
+    assert avertissements == ["Styles absents du modèle, remplacés par le plus proche : « Mon encadré » → « Heading 2 »."]
+
+
+def test_word_garder_la_mise_en_forme_et_modele_dotx():
+    modele = _en_modele(_modele_word(), "wordprocessingml.document.main+xml", "wordprocessingml.template.main+xml")
+    with pytest.raises(ValueError):
+        Document(io.BytesIO(modele))  # python-docx seul refuse un .dotx
+    sortie, _, avertissements = appliquer_modele_word(_document_word(), modele, "charte.dotx", garder=True)
+    o = Document(io.BytesIO(sortie))
+    rouge = o.paragraphs[1].runs[1]
+    assert rouge.font.name == "Arial" and rouge.font.color.rgb == RGBColor(255, 0, 0)
+    assert o.paragraphs[2].style.name == "Mon encadré"
+    assert avertissements == ["Styles absents du modèle, repris du document : « Mon encadré »."]
+
+
+def test_word_modele_illisible():
+    with pytest.raises(ModeleIllisible, match="Le modèle « x.dotx » n'est pas lisible"):
+        appliquer_modele_word(_document_word(), b"pas un zip", "x.dotx")
+
+
+# --- PowerPoint -----------------------------------------------------------------------------------------------
+
+def _modele_ppt() -> bytes:
+    t = Presentation()  # 4:3
+    brouillon = t.slides.add_slide(t.slide_layouts[6])
+    logo = brouillon.shapes.add_textbox(Inches(0.2), Inches(7), Inches(3), Inches(0.4))
+    logo.text_frame.text = "LOGO DU MODÈLE"
+    t.slide_masters[0].shapes._spTree.append(copy.deepcopy(logo._element))
+    t.slide_layouts[1].name = "Titre et contenu"
+    t.slides.add_slide(t.slide_layouts[0]).shapes.title.text = "Exemple du modèle"
+    return _octets(t)
+
+
+def _document_ppt() -> bytes:
+    d = Presentation()
+    d.slide_width, d.slide_height = Inches(13.333), Inches(7.5)  # 16:9
+    s1 = d.slides.add_slide(d.slide_layouts[0])
+    s1.shapes.title.text = "Ma présentation"
+    s1.placeholders[1].text = "Sous-titre"
+    s2 = d.slides.add_slide(d.slide_layouts[1])
+    s2.shapes.title.text = "Contenu"
+    tf = s2.placeholders[1].text_frame
+    tf.text = "Point"
+    tf.add_paragraph().text = "Sous-point"
+    tf.paragraphs[1].level = 1
+    tf.paragraphs[0].runs[0].font.size = Pt(40)
+    tf.paragraphs[0].runs[0].font.name = "Comic Sans MS"
+    s2.notes_slide.notes_text_frame.text = "Mes notes"
+    s3 = d.slides.add_slide(d.slide_layouts[5])
+    s3.shapes.title.text = "Image"
+    s3.shapes.add_picture(_png(), Inches(1), Inches(2), Inches(4), Inches(2))
+    s3.shapes.add_table(2, 2, Inches(6), Inches(2), Inches(5), Inches(1.5)).table.cell(0, 0).text = "A"
+    return _octets(d)
+
+
+def _textes(diapo) -> list[str]:
+    return [f.text_frame.text for f in diapo.shapes if f.has_text_frame]
+
+
+def test_ppt_au_modele():
+    sortie, rapport, avertissements = appliquer_modele_ppt(_document_ppt(), _modele_ppt(), "charte.pptx")
+    o = Presentation(io.BytesIO(sortie))
+    assert (o.slide_width, len(o.slides)) == (Inches(10), 3)  # taille du modèle, exemples retirés
+    assert [d.slide_layout.name for d in o.slides] == ["Title Slide", "Titre et contenu", "Title Only"]
+    assert _textes(o.slides[0]) == ["Ma présentation", "Sous-titre"]
+    contenu = o.slides[1].placeholders[1].text_frame
+    assert [(p.text, p.level) for p in contenu.paragraphs] == [("Point", 0), ("Sous-point", 1)]
+    assert contenu.paragraphs[0].runs[0].font.size is None and contenu.paragraphs[0].runs[0].font.name is None
+    assert o.slides[1].notes_slide.notes_text_frame.text == "Mes notes"
+    image = next(f for f in o.slides[2].shapes if f.shape_type == 13)
+    assert abs(image.width / image.height - 2) < 0.01  # pas déformée en passant de 16:9 à 4:3
+    assert any(f.has_table for f in o.slides[2].shapes)
+    assert "LOGO DU MODÈLE" in [f.text_frame.text for f in o.slide_masters[0].shapes if f.has_text_frame]
+    assert rapport[0].startswith("3 diapositive(s) remise(s) dans le modèle « charte.pptx »")
+    assert "2 diapositive(s) d'exemple du modèle retirée(s)." in rapport and avertissements == []
+
+
+def test_ppt_modele_potx_et_mise_en_forme_gardee():
+    modele = _en_modele(_modele_ppt(), "presentationml.presentation.main+xml", "presentationml.template.main+xml")
+    sortie, _, _ = appliquer_modele_ppt(_document_ppt(), modele, "charte.potx", garder=True)
+    run = Presentation(io.BytesIO(sortie)).slides[1].placeholders[1].text_frame.paragraphs[0].runs[0]
+    assert run.font.size == Pt(40) and run.font.name == "Comic Sans MS"
+
+
+# --- Catalogue et API -----------------------------------------------------------------------------------------
+
+def test_catalogue_et_options():
+    assert PAR_ID["docx-modele"].lire_options({"modele": "ignoré", "garder": True}) == {"garder": True}
+
+
+def test_api_word_au_modele(client):
+    r = client.post("/api/convertir", files={"fichier": ("rapport.docx", _document_word()), "modele": ("charte.dotx", _modele_word())},
+                    data={"cible": "docx-modele"})
+    assert r.status_code == 200, r.text
+    corps = r.json()
+    assert [f["nom"] for f in corps["fichiers"]] == ["rapport - mis au modèle.docx"]
+    assert "# Mon titre" in corps["apercu"]
+
+
+def test_api_sans_modele_ou_mauvais_modele(client):
+    r = client.post("/api/convertir", files={"fichier": ("p.pptx", _document_ppt())}, data={"cible": "pptx-modele"})
+    assert r.status_code == 422 and r.json()["detail"] == "Choisissez d'abord un modèle dans les options."
+    r = client.post("/api/convertir", files={"fichier": ("p.pptx", _document_ppt()), "modele": ("charte.docx", _modele_word())},
+                    data={"cible": "pptx-modele"})
+    assert r.status_code == 415 and "Formats acceptés : .potx, .pptx" in r.json()["detail"]
+    catalogue = client.get("/api/conversions").json()
+    option = next(c for c in catalogue["cibles"] if c["id"] == "pptx-modele")["options"][0]
+    assert (option["type"], option["accepte"]) == ("fichier", [".potx", ".pptx"])

@@ -1,0 +1,334 @@
+"""PowerPoint mis au modèle : les diapositives d'une présentation remises dans un modèle (.potx ou .pptx).
+
+Le résultat part du modèle : son masque, ses dispositions, son thème (couleurs, polices) et sa taille de diapositive.
+Ses diapositives d'exemple sont retirées. Chaque diapositive du document prend la disposition du modèle qui porte le
+même nom, sinon celle qui a les mêmes zones (titre, sous-titre, contenu, image) ; titres et textes vont dans les zones
+du modèle, les images, tableaux et formes libres suivent, à l'échelle de la nouvelle taille. Les notes suivent aussi.
+Sans IA : le résultat ne dépend que des deux fichiers.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import io
+
+from lxml import etree
+from pptx import Presentation
+from pptx.enum.shapes import PP_PLACEHOLDER as PH
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.opc.package import Part
+from pptx.opc.packuri import PackURI
+
+from .modele_word import ModeleIllisible, ouvrir_ooxml
+
+_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_RELS = "{%s}" % _R
+
+
+def _a(tag: str) -> str:
+    return f"{{{_A}}}{tag}"
+
+
+def _p(tag: str) -> str:
+    return f"{{{_P}}}{tag}"
+
+
+# Zones d'une disposition, ramenées à quelques genres
+_GENRES = {
+    PH.CENTER_TITLE: "titre-centre", PH.TITLE: "titre", PH.VERTICAL_TITLE: "titre", PH.SUBTITLE: "sous-titre",
+    PH.BODY: "contenu", PH.OBJECT: "contenu", PH.VERTICAL_BODY: "contenu", PH.VERTICAL_OBJECT: "contenu",
+    PH.TABLE: "contenu", PH.CHART: "contenu", PH.ORG_CHART: "contenu", PH.MEDIA_CLIP: "contenu",
+    PH.PICTURE: "image", PH.BITMAP: "image",
+}
+# Zone du document → zones du modèle qui peuvent la recevoir, par ordre de préférence
+_ACCUEIL = {
+    "titre-centre": ("titre-centre", "titre"), "titre": ("titre", "titre-centre"),
+    "sous-titre": ("sous-titre", "contenu"), "contenu": ("contenu", "sous-titre"), "image": ("image", "contenu"),
+}
+_OBJETS = {RT.CHART: "graphique", RT.DIAGRAM_DATA: "SmartArt", RT.DIAGRAM_LAYOUT: "SmartArt",
+           RT.DIAGRAM_QUICK_STYLE: "SmartArt", RT.DIAGRAM_COLORS: "SmartArt", RT.OLE_OBJECT: "objet incorporé",
+           RT.PACKAGE: "objet incorporé", RT.VIDEO: "vidéo", RT.MEDIA: "son ou vidéo", RT.AUDIO: "son"}
+# Mise en forme posée à la main dans le texte, retirée pour que le thème du modèle décide
+_RPR_ATTRS = ("sz", "spc", "kern", "baseline")
+_RPR_ENFANTS = {_a(t) for t in ("latin", "ea", "cs", "sym", "solidFill", "gradFill", "pattFill", "highlight", "ln", "effectLst")}
+_PPR_ENFANTS = {_a(t) for t in ("lnSpc", "spcBef", "spcAft", "buClr", "buSzPct", "buSzPts", "buFont", "buChar", "buAutoNum", "buBlip")}
+
+
+def _genre(forme) -> str | None:
+    if not forme.is_placeholder:
+        return None
+    return _GENRES.get(forme.placeholder_format.type)
+
+
+def _zones(formes) -> list[str]:
+    return [g for g in (_genre(f) for f in formes if f.is_placeholder) if g]
+
+
+def _choisir_disposition(diapo, dispositions):
+    """Même nom de disposition, sinon celle dont les zones ressemblent le plus à celles de la diapositive."""
+    nom = diapo.slide_layout.name.strip().lower()
+    for d in dispositions:
+        if d.name.strip().lower() == nom:
+            return d
+    voulues = [g for g, f in ((_genre(f), f) for f in diapo.placeholders) if g and _a_du_contenu(f)]
+
+    def score(d) -> tuple[int, int]:
+        offertes = _zones(d.placeholders)
+        restantes, bien = list(offertes), 0
+        for g in voulues:
+            for accueil in _ACCUEIL[g]:
+                if accueil in restantes:
+                    restantes.remove(accueil)
+                    bien += 3 if accueil == g else 1
+                    break
+            else:
+                bien -= 4
+        return bien - len(restantes), -len(offertes)
+
+    return max(dispositions, key=score)
+
+
+def _a_du_contenu(forme) -> bool:
+    if forme.has_text_frame and forme.text_frame.text.strip():
+        return True
+    return forme.shape_type is not None and forme.element.tag != _p("sp")  # image, tableau… dans une zone
+
+
+def _nettoyer_texte(txbody, zone: bool, garder: bool) -> None:
+    if garder:
+        return
+    for rpr in [e for e in txbody.iter() if e.tag in (_a("rPr"), _a("endParaRPr"), _a("defRPr"))]:
+        for attr in _RPR_ATTRS if zone else ():
+            rpr.attrib.pop(attr, None)
+        for enfant in [e for e in rpr if e.tag in _RPR_ENFANTS and (zone or e.tag in {_a("latin"), _a("ea"), _a("cs")})]:
+            rpr.remove(enfant)
+    if zone:
+        for ppr in txbody.iter(_a("pPr")):
+            for attr in ("marL", "indent"):
+                ppr.attrib.pop(attr, None)
+            for enfant in [e for e in ppr if e.tag in _PPR_ENFANTS]:
+                ppr.remove(enfant)
+
+
+class _Relations:
+    def __init__(self, package) -> None:
+        self.package = package
+        self.images: dict[str, Part] = {}
+        self.perdus: dict[str, int] = {}
+
+    def objets(self, element, partie_src) -> list[str]:
+        """Ce que la forme contient et qu'on ne sait pas recopier (graphique, SmartArt, vidéo…)."""
+        trouves = []
+        for noeud in element.iter():
+            for attr, valeur in noeud.attrib.items():
+                if attr.startswith(_RELS):
+                    rel = partie_src.rels.get(valeur)
+                    if rel is not None and not rel.is_external and rel.reltype != RT.IMAGE and rel.reltype != RT.SLIDE:
+                        trouves.append(_OBJETS.get(rel.reltype, "objet"))
+        return trouves
+
+    def _image(self, partie_src, partie):
+        cle = hashlib.sha1(partie.blob).hexdigest()
+        if cle not in self.images:
+            nom = self.package.next_partname(f"/ppt/media/image%d.{partie.partname.ext}")
+            self.images[cle] = Part(PackURI(nom), partie.content_type, self.package, partie.blob)
+        return self.images[cle]
+
+    def corriger(self, element, partie_src, partie_cible) -> None:
+        for noeud in list(element.iter()):
+            for attr, valeur in list(noeud.attrib.items()):
+                if not attr.startswith(_RELS):
+                    continue
+                rel = partie_src.rels.get(valeur)
+                if rel is not None and rel.is_external:
+                    noeud.set(attr, partie_cible.relate_to(rel.target_ref, rel.reltype, is_external=True))
+                elif rel is not None and rel.reltype == RT.IMAGE:
+                    noeud.set(attr, partie_cible.relate_to(self._image(partie_src, rel.target_part), RT.IMAGE))
+                elif noeud.tag in (_a("hlinkClick"), _a("hlinkHover")):  # lien vers une autre diapositive
+                    noeud.getparent().remove(noeud)
+                    break
+                else:
+                    del noeud.attrib[attr]
+
+
+def _ids(arbre) -> int:
+    return max((int(e.get("id")) for e in arbre.iter() if e.tag.endswith("}cNvPr") and (e.get("id") or "").isdigit()), default=1)
+
+
+def _renumeroter(element, arbre) -> None:
+    suivant = _ids(arbre) + 1
+    for e in element.iter():
+        if e.tag.endswith("}cNvPr"):
+            e.set("id", str(suivant))
+            suivant += 1
+
+
+def _echelle(element, k: float, dx: int = 0, dy: int = 0, forme=None) -> None:
+    """Position et taille explicites (une zone hérite les siennes de sa disposition), mises à l'échelle k et centrées."""
+    pr = element.find(_p("spPr"))
+    if pr is None:
+        pr = element.find(_p("grpSpPr"))
+    xfrm = pr.find(_a("xfrm")) if pr is not None else element.find(_p("xfrm"))
+    if xfrm is None and forme is not None and pr is not None and forme.width is not None:
+        xfrm = etree.SubElement(pr, _a("xfrm"))
+        pr.remove(xfrm)
+        pr.insert(0, xfrm)
+        etree.SubElement(xfrm, _a("off"), x=str(forme.left), y=str(forme.top))
+        etree.SubElement(xfrm, _a("ext"), cx=str(forme.width), cy=str(forme.height))
+    if xfrm is None:
+        return
+    off, ext = xfrm.find(_a("off")), xfrm.find(_a("ext"))
+    if off is not None:
+        off.set("x", str(round(int(off.get("x")) * k) + dx))
+        off.set("y", str(round(int(off.get("y")) * k) + dy))
+    if ext is not None:
+        ext.set("cx", str(round(int(ext.get("cx")) * k)))
+        ext.set("cy", str(round(int(ext.get("cy")) * k)))
+
+
+def _sans_zone(element) -> None:
+    for nv in element.iter(_p("nvPr")):
+        for ph in nv.findall(_p("ph")):
+            nv.remove(ph)
+
+
+def _placer(element, zone) -> None:
+    """Une image ou un tableau d'une zone du document, posé dans la zone du modèle (proportions gardées)."""
+    pr = element.find(_p("spPr"))
+    xfrm = pr.find(_a("xfrm")) if pr is not None else element.find(_p("xfrm"))
+    if xfrm is None:
+        return
+    ext, off = xfrm.find(_a("ext")), xfrm.find(_a("off"))
+    w, h = int(ext.get("cx")), int(ext.get("cy"))
+    if not w or not h:
+        return
+    k = min(zone.width / w, zone.height / h)
+    nw, nh = round(w * k), round(h * k)
+    off.set("x", str(zone.left + (zone.width - nw) // 2))
+    off.set("y", str(zone.top + (zone.height - nh) // 2))
+    ext.set("cx", str(nw))
+    ext.set("cy", str(nh))
+
+
+def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder: bool = False) -> tuple[bytes, list[str], list[str]]:
+    source = Presentation(ouvrir_ooxml(document, "Cette présentation", "presentationml.template.main+xml",
+                                       "presentationml.presentation.main+xml"))
+    try:
+        cible = Presentation(ouvrir_ooxml(modele, f"Le modèle « {nom_modele} »", "presentationml.template.main+xml",
+                                          "presentationml.presentation.main+xml"))
+    except ValueError as exc:
+        if isinstance(exc, ModeleIllisible):
+            raise
+        raise ModeleIllisible(f"Le modèle « {nom_modele} » n'est pas un modèle ou une présentation PowerPoint (.potx ou .pptx).") from exc
+
+    # Diapositives d'exemple du modèle retirées (et les sections qui les citaient)
+    liste = cible.slides._sldIdLst
+    exemples = len(liste)
+    for sld in list(liste):
+        rid = sld.get(f"{_RELS}id")
+        liste.remove(sld)
+        cible.part.drop_rel(rid)
+    for el in list(cible.part._element.iter()):
+        if etree.QName(el).localname in ("sectionLst", "custShowLst"):
+            parent = el.getparent()
+            (parent.getparent() if etree.QName(parent).localname == "ext" else parent).remove(
+                parent if etree.QName(parent).localname == "ext" else el)
+
+    dispositions = [d for m in cible.slide_masters for d in m.slide_layouts]
+    # Autre taille de diapositive : tout à la même échelle (sans déformer), centré
+    k = min(cible.slide_width / source.slide_width, cible.slide_height / source.slide_height) if source.slide_width else 1
+    dx, dy = round((cible.slide_width - source.slide_width * k) / 2), round((cible.slide_height - source.slide_height * k) / 2)
+    relations = _Relations(cible.part.package)
+    utilisees: dict[str, int] = {}
+    hors_zone = 0
+
+    for diapo in source.slides:
+        disposition = _choisir_disposition(diapo, dispositions)
+        utilisees[disposition.name] = utilisees.get(disposition.name, 0) + 1
+        nouvelle = cible.slides.add_slide(disposition)
+        if diapo._element.get("show") == "0":
+            nouvelle._element.set("show", "0")
+        arbre = nouvelle.shapes._spTree
+        remplies: set[int] = set()  # zones du modèle déjà remplies (par leur numéro)
+
+        def zone_pour(genre):
+            for accueil in _ACCUEIL[genre]:
+                for z in nouvelle.placeholders:
+                    if z.placeholder_format.idx not in remplies and _genre(z) == accueil:
+                        return z
+            return None
+
+        for forme in diapo.shapes:
+            perdus = relations.objets(forme.element, diapo.part)
+            if perdus:
+                for quoi in perdus[:1]:
+                    relations.perdus[quoi] = relations.perdus.get(quoi, 0) + 1
+                continue
+            genre = _genre(forme)
+            if genre and not _a_du_contenu(forme):
+                continue  # zone vide du document : celle du modèle reste vide (et sera retirée)
+            zone = zone_pour(genre) if genre else None
+            if zone is not None and forme.element.tag == _p("sp") and forme.has_text_frame:
+                remplies.add(zone.placeholder_format.idx)
+                corps = zone.text_frame._txBody
+                for p in corps.findall(_a("p")):
+                    corps.remove(p)
+                for p in forme.text_frame._txBody.findall(_a("p")):
+                    copie = copy.deepcopy(p)
+                    relations.corriger(copie, diapo.part, nouvelle.part)
+                    corps.append(copie)
+                _nettoyer_texte(corps, True, garder)
+                continue
+            copie = copy.deepcopy(forme.element)
+            relations.corriger(copie, diapo.part, nouvelle.part)
+            if genre:
+                _sans_zone(copie)
+                _echelle(copie, 1, forme=forme)
+                if zone is not None:  # image ou tableau posé dans la zone du modèle
+                    remplies.add(zone.placeholder_format.idx)
+                    _placer(copie, zone)
+                else:
+                    _echelle(copie, k, dx, dy)
+                    hors_zone += 1
+            else:
+                _echelle(copie, k, dx, dy)
+            for corps in copie.iter(_p("txBody")):
+                _nettoyer_texte(corps, bool(genre), garder)
+            _renumeroter(copie, arbre)
+            arbre.append(copie)
+
+        # Zones du modèle restées vides : retirées (elles afficheraient « Cliquez pour ajouter un titre »)
+        for z in list(nouvelle.placeholders):
+            if z.placeholder_format.idx not in remplies and _genre(z):
+                z.element.getparent().remove(z.element)
+
+        if diapo.has_notes_slide:
+            texte = diapo.notes_slide.notes_text_frame.text if diapo.notes_slide.notes_text_frame is not None else ""
+            if texte.strip():
+                nouvelle.notes_slide.notes_text_frame.text = texte
+
+    for attr in ("title", "subject", "author", "keywords", "category", "comments"):
+        valeur = getattr(source.core_properties, attr)
+        if valeur:
+            setattr(cible.core_properties, attr, valeur)
+
+    sortie = io.BytesIO()
+    cible.save(sortie)
+
+    n = len(source.slides)
+    detail = ", ".join(f"« {nom} » ({k})" for nom, k in sorted(utilisees.items(), key=lambda x: -x[1]))
+    rapport = [f"{n} diapositive(s) remise(s) dans le modèle « {nom_modele} » : masque, thème, polices et couleurs du modèle."]
+    if detail:
+        rapport.append(f"Dispositions utilisées : {detail}.")
+    avertissements = []
+    if exemples:
+        rapport.append(f"{exemples} diapositive(s) d'exemple du modèle retirée(s).")
+    if hors_zone:
+        avertissements.append(f"{hors_zone} élément(s) sans zone correspondante dans la disposition choisie : gardé(s) à leur place.")
+    for quoi, k in sorted(relations.perdus.items()):
+        avertissements.append(f"{k} {quoi}(s) non repris : ils ne se recopient pas d'un fichier à l'autre. Collez-les à la main.")
+    if k != 1 or dx or dy:
+        rapport.append("Le modèle n'a pas la même taille de diapositive : images et formes libres mises à l'échelle, sans déformation.")
+    return sortie.getvalue(), rapport, avertissements

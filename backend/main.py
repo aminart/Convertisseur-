@@ -66,7 +66,7 @@ def conversions() -> dict[str, object]:
                 "description": c.description, "pour": list(c.pour), "sources": sorted(c.sources),
                 "options": [
                     {"id": o.id, "libelle": o.libelle, "type": o.type, "defaut": o.defaut, "aide": o.aide,
-                     "choix": [{"valeur": ch.valeur, "libelle": ch.libelle} for ch in o.choix]}
+                     "choix": [{"valeur": ch.valeur, "libelle": ch.libelle} for ch in o.choix], "accepte": list(o.accepte)}
                     for o in c.options
                 ],
             }
@@ -109,7 +109,8 @@ async def analyser(fichier: UploadFile = File(...)) -> dict[str, object]:
 
 
 @app.post("/api/convertir")
-async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), options: str = Form("{}")) -> dict[str, object]:
+async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), options: str = Form("{}"),
+                    modele: UploadFile | None = File(None)) -> dict[str, object]:
     nom = fichier.filename or "document"
     extension = _extension(nom)
     choisie = PAR_ID.get(cible)
@@ -125,6 +126,14 @@ async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), opt
         lues = choisie.lire_options(brutes)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "Options illisibles.") from exc
+
+    option_fichier = next((o for o in choisie.options if o.type == "fichier"), None)
+    if option_fichier is not None and modele is not None and modele.filename:
+        nom_modele = PurePath(modele.filename).name
+        if _extension(nom_modele) not in option_fichier.accepte:
+            raise HTTPException(status_code=415, detail=f"{option_fichier.libelle} : un fichier {_extension(nom_modele) or 'sans extension'} "
+                                                        f"ne convient pas. Formats acceptés : {', '.join(option_fichier.accepte)}.")
+        lues[option_fichier.id] = (nom_modele, await _lire(modele))
 
     contenu = await _lire(fichier)
     try:

@@ -23,6 +23,8 @@ préférées, extensions déjà lisibles telles quelles).
 | **Schéma draw.io** `.drawio` | Projets Mapline (cartes d'expérience, Flows, Arborescences) ; images exportées de draw.io avec le schéma | draw.io |
 | **Document Word** `.docx` | Markdown et tout ce qui se convertit en Markdown | Word |
 | **Page HTML** `.html` | Markdown et tout ce qui se convertit en Markdown (schémas Mermaid dessinés) | Navigateur |
+| **Word mis au modèle** `.docx` | Word, avec un modèle `.dotx` ou `.docx` | Word |
+| **PowerPoint mis au modèle** `.pptx` | PowerPoint, avec un modèle `.potx` ou `.pptx` | PowerPoint |
 | **Classeur Excel** `.xlsx` | CSV, JSON | AuditErgo, Excel |
 | **CSV** `.csv` | Excel (un fichier par feuille), JSON, CSV (changer de séparateur) | DocAnalyser, Excel |
 | **JSON** `.json` | CSV, Excel | Outils, scripts |
@@ -66,6 +68,24 @@ nommée avec son type entre crochets,
 dans cette disposition ; le schéma obtenu se reconvertit en `.mapline` sans perte de structure. Le storyboard, les
 lignes de texte, les notes et les lignes de séparation d'une carte n'ont pas d'équivalent dans draw.io : ils sont
 signalés.
+
+### Word et PowerPoint mis au modèle
+
+On choisit le modèle une fois, dans les options, et il sert pour tous les fichiers déposés. Sans IA : le résultat ne
+dépend que du document et du modèle.
+
+- **Word** (`backend/conversions/modele_word.py`) : le résultat part du modèle (styles, polices, couleurs, marges,
+  en-têtes et pieds de page) ; son texte d'exemple est remplacé par le contenu du document. Un style que le modèle
+  connaît (même nom : « Titre 1 », « Liste à puces »…) prend son apparence ; un style propre au document prend celle du
+  style dont il dérive. Images, liens, listes, tableaux et notes de bas de page suivent ; graphiques, SmartArt, objets
+  incorporés et commentaires sont signalés.
+- **PowerPoint** (`backend/conversions/modele_ppt.py`) : le résultat part du modèle (masque, dispositions, thème, taille
+  de diapositive) ; ses diapositives d'exemple sont retirées. Chaque diapositive prend la disposition du même nom, sinon
+  celle qui a les mêmes zones (titre, sous-titre, contenu, image). Titres et textes vont dans les zones du modèle ;
+  images, tableaux, formes libres et notes suivent, à l'échelle sans déformation si la taille change.
+- **Mise en forme manuelle** : polices, tailles et couleurs posées à la main sont retirées pour que le modèle décide ;
+  la case « Garder la mise en forme manuelle » les conserve (et reprend les styles absents du modèle tels quels). Le
+  gras, l'italique et le souligné restent toujours.
 
 ### Documents → Markdown
 

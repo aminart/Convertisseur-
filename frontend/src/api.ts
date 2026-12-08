@@ -8,10 +8,12 @@ export interface Choix {
 export interface Option {
   id: string;
   libelle: string;
-  type: "choix" | "case";
-  defaut: string | boolean;
+  type: "choix" | "case" | "fichier";
+  defaut: string | boolean | null;
   aide: string;
   choix: Choix[];
+  /** Pour « fichier » : extensions acceptées (un modèle, envoyé avec chaque conversion). */
+  accepte: string[];
 }
 
 export interface Cible {
@@ -83,11 +85,12 @@ export async function analyser(fichier: File): Promise<string[]> {
   return r.cibles;
 }
 
-export async function convertir(fichier: File, cible: string, options: Valeurs): Promise<Resultat> {
+export async function convertir(fichier: File, cible: string, options: Valeurs, modele: File | null = null): Promise<Resultat> {
   const corps = new FormData();
   corps.append("fichier", fichier);
   corps.append("cible", cible);
   corps.append("options", JSON.stringify(options));
+  if (modele) corps.append("modele", modele);
   return lire<Resultat>(await fetch("/api/convertir", { method: "POST", body: corps }), `Conversion impossible de ${fichier.name}.`);
 }
 

@@ -7,11 +7,12 @@
   "exe": "ConvertHub",
   "icon": { "file": "icons/converthub.svg", "style": "logo" },
   "tagline": "Chaque document dans le bon format.",
-  "description": "ConvertHub met n'importe quel document au format qu'attendent les apps de la suite : Word, PDF, PowerPoint, Excel ou schémas draw.io en Markdown pour SpecGen et DocAnalyser, schémas draw.io en projets Mapline, cartes d'expérience comprises (et retour), Markdown en Word ou en page HTML, tableaux CSV, Excel et JSON, images. Tout se fait sur le poste, sans IA ni connexion.",
+  "description": "ConvertHub met n'importe quel document au format qu'attendent les apps de la suite : Word, PDF, PowerPoint, Excel ou schémas draw.io en Markdown pour SpecGen et DocAnalyser, schémas draw.io en projets Mapline, cartes d'expérience comprises (et retour), Markdown en Word ou en page HTML, Word et PowerPoint remis dans un modèle de l'entreprise, tableaux CSV, Excel et JSON, images. Tout se fait sur le poste, sans IA ni connexion.",
   "points": [
     "Documents (Word, PDF, PowerPoint, Excel, HTML) et schémas draw.io en Markdown, comme dans SpecGen.",
     "Schémas draw.io en projets Mapline : chaque page devient un Flow, une Arborescence ou une carte d'expérience, et l'inverse.",
     "Markdown et projets Mapline en document Word ou en page HTML, schémas Mermaid compris.",
+    "Word et PowerPoint mis au modèle : le contenu remis dans les styles, en-têtes, masques et thème d'un modèle .dotx ou .potx.",
     "Tableaux CSV, Excel et JSON dans tous les sens ; images PNG, JPEG et WebP."
   ],
   "tutorial": [
