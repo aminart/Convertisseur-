@@ -5,12 +5,14 @@ import {
 } from "./api";
 import { Apercu, aUnApercu } from "./Apercus";
 import { IconeAttention, IconeCroix, IconeDepot, IconeErreur, IconeFichier, IconeOk, IconeTelecharger } from "./icones";
+import { lireModeles, retenirModele } from "./modeles";
 import { enregistrerReglages, lireReglages } from "./reglages";
 
 /*
- * On choisit d'abord l'app de destination : chaque fichier reçoit la conversion qui lui convient pour cette app
- * (ou reste tel quel s'il y est déjà lisible). « Autre format » laisse choisir le format d'arrivée soi-même.
- * Un fichier peut toujours recevoir une autre conversion, ou aucune.
+ * 1. On choisit soit l'app de destination (chaque fichier reçoit la conversion qui lui convient pour cette app, ou
+ *    reste tel quel s'il y est déjà lisible), soit directement le format d'arrivée.
+ * 2. On dépose les fichiers ; chacun peut toujours recevoir une autre conversion, ou aucune.
+ * 3. On convertit et on télécharge.
  */
 
 const AUTRE = "autre";
@@ -72,19 +74,35 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   const [destinationId, setDestinationId] = React.useState<string>(() =>
     retenus.destination === AUTRE || catalogue.destinations.some((d) => d.id === retenus.destination)
       ? retenus.destination! : catalogue.destinations[0]?.id ?? AUTRE);
+  const [derniereApp, setDerniereApp] = React.useState<string | null>(() =>
+    [retenus.derniereApp, retenus.destination].find((id) => catalogue.destinations.some((d) => d.id === id))
+    ?? catalogue.destinations[0]?.id ?? null);
+  const choisirDestination = (id: string) => {
+    setDestinationId(id);
+    if (id !== AUTRE) setDerniereApp(id);
+  };
   const [cibleManuelle, setCibleManuelle] = React.useState<string | null>(() =>
     catalogue.cibles.some((c) => c.id === retenus.cibleManuelle) ? retenus.cibleManuelle! : null);
   const [options, setOptions] = React.useState(() => optionsDepart(catalogue, retenus.options));
   // Modèles choisis pour cette session (un fichier ne se retient pas d'une visite à l'autre)
   const [modeles, setModeles] = React.useState<Record<string, File | null>>({});
+  React.useEffect(() => {
+    let actif = true;
+    lireModeles().then((lus) => { if (actif) setModeles((m) => ({ ...lus, ...m })); });
+    return () => { actif = false; };
+  }, []);
+  const changerModele = (cible: string, fichier: File | null) => {
+    setModeles((m) => ({ ...m, [cible]: fichier }));
+    void retenirModele(cible, fichier);
+  };
   const manqueModele = (c: Cible) => optionFichier(c) !== null && !modeles[c.id];
   const [progression, setProgression] = React.useState<{ fait: number; total: number } | null>(null);
   const [erreurArchive, setErreurArchive] = React.useState<string | null>(null);
   const enCours = progression !== null;
 
   React.useEffect(() => {
-    enregistrerReglages({ destination: destinationId, cibleManuelle, options });
-  }, [destinationId, cibleManuelle, options]);
+    enregistrerReglages({ destination: destinationId, derniereApp: derniereApp ?? "", cibleManuelle, options });
+  }, [destinationId, derniereApp, cibleManuelle, options]);
 
   const parId = React.useMemo(() => new Map(catalogue.cibles.map((c) => [c.id, c])), [catalogue]);
   const destination: Destination | null = catalogue.destinations.find((d) => d.id === destinationId) ?? null;
@@ -109,7 +127,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
     }
   };
 
-  // « Autre format » : le format choisi, ou à défaut celui qui convient au plus de fichiers
+  // « Vers un format » : le format choisi, ou à défaut celui qui convient au plus de fichiers
   const analysees = entrees.filter((e) => e.cibles !== null);
   const compte = (id: string) => analysees.filter((e) => e.cibles!.includes(id)).length;
   const disponibles = catalogue.cibles.filter((c) => compte(c.id) > 0);
@@ -144,7 +162,10 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   const aConvertir = lignes.filter((l) => l.plan.type === "convertir" && !manqueModele(l.plan.cible)
     && (l.entree.etat.etape === "attente" || l.perime));
   const ciblesUtilisees = [...new Map(lignes.flatMap((l) => (l.plan.type === "convertir" ? [[l.plan.cible.id, l.plan.cible]] as const : []))).values()];
-  const ciblesAvecOptions = (ciblesUtilisees.length ? ciblesUtilisees : destination ? [] : cibleAutre ? [cibleAutre] : [])
+  // Sans fichier encore : les conversions de l'app choisie qui demandent un modèle (il se choisit d'avance)
+  const ciblesAvecOptions = (ciblesUtilisees.length ? ciblesUtilisees
+    : destination ? destination.preferences.map((id) => parId.get(id)!).filter((c) => c && optionFichier(c))
+    : cibleAutre ? [cibleAutre] : [])
     .filter((c) => c.options.length);
   const analyseEnCours = entrees.some((e) => e.cibles === null);
 
@@ -155,7 +176,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
     convertis: convertis.length,
     echecs: lignes.filter((l) => l.entree.etat.etape === "erreur" && !l.perime).length,
     prets: prets.length,
-    laisses: lignes.filter((l) => ["non-pris", "inutilisable"].includes(l.plan.type)).length,
+    nonPris: lignes.filter((l) => l.plan.type === "non-pris").length,
+    inutiles: lignes.filter((l) => l.plan.type === "inutilisable").length,
     aRefaire: lignes.filter((l) => l.perime && l.plan.type === "convertir").length,
   };
 
@@ -187,6 +209,9 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
       setErreurArchive(err instanceof Error ? err.message : "Archive impossible.");
     }
   };
+  // Résultats obtenus avec d'autres réglages (autre app, autre format, options changées) : signalés une seule fois
+  const anciens = lignes.filter((l) => l.entree.etat.etape === "ok" && l.perime);
+  const anciensARefaire = anciens.filter((l) => l.plan.type === "convertir").length;
   const archivable = fichiersConvertis.length > 0 && fichiersConvertis.length + prets.length > 1;
 
   const changerOption = (cible: Cible, id: string, valeur: Valeur) =>
@@ -201,6 +226,9 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
       nomArchive={destination ? `Tout télécharger pour ${destination.nom} (.zip)` : "Tout télécharger (.zip)"} />
   );
 
+  const viseeCourte = destination ? `Pour ${destination.nom}` : cibleAutre ? `En ${cibleAutre.libelle} (${cibleAutre.extension})` : "Format à choisir";
+  const colonneDroite = ciblesAvecOptions.length > 0 || entrees.length > 0;
+
   return (
     <>
       <div className="nn-page-head">
@@ -212,45 +240,31 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
         </div>
       </div>
 
-      <div className={`grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] ${entrees.length ? "pb-28 lg:pb-0" : ""}`}>
-        <aside aria-label="Réglages de la conversion" className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1">
-          <section aria-labelledby="titre-destination" className="nn-card flex flex-col gap-3 p-5">
-            <h2 id="titre-destination" className="m-0 text-[17px] font-bold text-ink">Pour quelle app ?</h2>
-            <ChoixDestination destinations={catalogue.destinations} choisie={destinationId} onChoisir={setDestinationId} desactive={enCours} />
-            <p className="m-0 text-[13px] leading-snug text-ink-muted">
-              {destination ? destination.description : "Choisissez vous-même le format d'arrivée."}
-            </p>
-            {!destination && (
-              <ChoixFormat cibles={analysees.length ? disponibles : catalogue.cibles} choisie={cibleAutre?.id ?? null}
-                compte={analysees.length > 1 ? compte : null} total={analysees.length}
-                onChoisir={setCibleManuelle} desactive={enCours} />
-            )}
-          </section>
+      <section aria-labelledby="titre-destination" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Etape n={1} id="titre-destination">Pour quoi faire ?</Etape>
+          <ChoixMode format={!destination} desactive={enCours}
+            onChoisir={(format) => choisirDestination(format ? AUTRE : derniereApp ?? catalogue.destinations[0]?.id ?? AUTRE)} />
+        </div>
+        {destination || destinationId !== AUTRE ? (
+          <>
+            <ChoixDestination destinations={catalogue.destinations} choisie={destinationId} onChoisir={choisirDestination} desactive={enCours} />
+            <p className="m-0 text-[13px] leading-snug text-ink-muted">{destination?.description}</p>
+          </>
+        ) : (
+          <ChoixFormat cibles={analysees.length ? disponibles : catalogue.cibles} choisie={cibleAutre?.id ?? null}
+            compte={analysees.length > 1 ? compte : null} total={analysees.length}
+            onChoisir={setCibleManuelle} desactive={enCours} />
+        )}
+      </section>
 
-          {ciblesAvecOptions.map((c) => (
-            <fieldset key={c.id} className="nn-card m-0 flex flex-col gap-4 p-5" disabled={enCours}>
-              <legend className="float-left mb-1 w-full p-0 text-sm font-bold text-ink">Options · {c.libelle}</legend>
-              {c.options.map((o) => (
-                o.type === "fichier"
-                  ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null}
-                      onChange={(f) => setModeles((m) => ({ ...m, [c.id]: f }))} />
-                  : <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
-              ))}
-            </fieldset>
-          ))}
-
-          {entrees.length > 0 && (
-            <section aria-label="Lancer la conversion" className="nn-card hidden flex-col gap-3 p-5 lg:flex">
-              <Bilan {...bilan} destination={destination} />
-              {actions}
-            </section>
-          )}
-          {erreurArchive && <Alerte>{erreurArchive}</Alerte>}
-        </aside>
-
-        <section aria-labelledby="titre-fichiers" className="nn-card flex flex-col gap-4 p-5 sm:p-6 lg:col-start-1 lg:row-start-1">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="titre-fichiers" className="m-0 text-[17px] font-bold text-ink">Vos fichiers</h2>
+      <div className={`grid items-start gap-6 ${colonneDroite ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""} ${entrees.length ? "pb-28 lg:pb-0" : ""}`}>
+        <section aria-labelledby="titre-fichiers" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Etape n={2} id="titre-fichiers">Vos fichiers</Etape>
+              <span className="nn-chip" title="Choisi à l'étape 1">{viseeCourte}</span>
+            </div>
             {entrees.length > 0 && (
               <button type="button" className="text-sm text-accent underline-offset-2 hover:underline disabled:opacity-50"
                 onClick={() => setEntrees([])} disabled={enCours}>
@@ -259,6 +273,15 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             )}
           </div>
           <Depot accept={catalogue.sources.join(",")} compact={entrees.length > 0} onFichiers={ajouter} tailleMax={catalogue.taille_max} />
+          {anciens.length > 0 && (
+            <p role="status" className="m-0 flex gap-2 rounded border border-line bg-surface-2 px-3 py-2.5 text-[13px] text-ink-body">
+              <span className="mt-px shrink-0 text-ink-muted"><IconeAttention /></span>
+              <span>
+                {pluriel(anciens.length, "résultat vient", "résultats viennent")} de réglages précédents : toujours téléchargeable{anciens.length > 1 ? "s" : ""}, mais pas compris dans le .zip.
+                {anciensARefaire > 0 && ` Le bouton Convertir refait ${anciensARefaire > 1 ? `les ${anciensARefaire} fichiers concernés` : "le fichier concerné"} avec les réglages actuels.`}
+              </span>
+            </p>
+          )}
           {entrees.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {lignes.map(({ entree, plan, perime }) => (
@@ -270,11 +293,35 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             </ul>
           )}
         </section>
+
+        {colonneDroite && (
+          <aside aria-label="Options et conversion" className="flex flex-col gap-4 lg:sticky lg:top-20">
+            {ciblesAvecOptions.map((c) => (
+              <fieldset key={c.id} className="nn-card m-0 flex flex-col gap-4 p-5" disabled={enCours}>
+                <legend className="float-left mb-1 w-full p-0 text-sm font-bold text-ink">Options · {c.libelle}</legend>
+                {c.options.map((o) => (
+                  o.type === "fichier"
+                    ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null} onChange={(f) => changerModele(c.id, f)} />
+                    : <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
+                ))}
+              </fieldset>
+            ))}
+
+            {entrees.length > 0 && (
+              <section aria-labelledby="titre-convertir" className="nn-card hidden flex-col gap-3 p-5 lg:flex">
+                <Etape n={3} id="titre-convertir">Convertir</Etape>
+                <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} />
+                {actions}
+              </section>
+            )}
+            {erreurArchive && <Alerte>{erreurArchive}</Alerte>}
+          </aside>
+        )}
       </div>
 
       {entrees.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface px-4 py-3 shadow-lg lg:hidden">
-          <Bilan {...bilan} destination={destination} />
+          <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} />
           {actions}
         </div>
       )}
@@ -284,37 +331,87 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
 
 /* ---------- Choix de l'app et du format ---------- */
 
-const ChoixDestination: React.FC<{ destinations: Destination[]; choisie: string; desactive: boolean; onChoisir: (id: string) => void }> = ({ destinations, choisie, desactive, onChoisir }) => (
-  <div role="radiogroup" aria-labelledby="titre-destination" className="grid grid-cols-2 gap-2">
-    {[...destinations.map((d) => ({ id: d.id, nom: d.nom })), { id: AUTRE, nom: "Autre format" }].map((d) => (
-      <button key={d.id} type="button" role="radio" aria-checked={d.id === choisie} disabled={desactive} onClick={() => onChoisir(d.id)}
-        className={`rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed ${
-          d.id === choisie ? "border-accent bg-accent-softer text-ink ring-1 ring-accent" : "border-line bg-surface text-ink-body hover:border-line-strong hover:bg-surface-2"
-        } ${d.id === AUTRE ? "col-span-2" : ""}`}>
-        {d.nom}
-      </button>
-    ))}
-  </div>
+/** Titre d'une étape, avec son numéro. */
+const Etape: React.FC<{ n: number; id: string; children: React.ReactNode }> = ({ n, id, children }) => (
+  <h2 id={id} className="m-0 flex items-center gap-2.5 text-[17px] font-bold text-ink">
+    <span aria-hidden="true" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-softer text-[13px] font-bold text-accent">{n}</span>
+    <span><span className="sr-only">Étape {n} : </span>{children}</span>
+  </h2>
 );
 
-const ChoixFormat: React.FC<{ cibles: Cible[]; choisie: string | null; compte: ((id: string) => number) | null; total: number; desactive: boolean; onChoisir: (id: string) => void }> = ({ cibles, choisie, compte, total, desactive, onChoisir }) => (
-  <div className="flex flex-col gap-1.5">
-    <label htmlFor="format-arrivee" className="text-sm font-medium text-ink">Format d'arrivée</label>
-    <select id="format-arrivee" className="nn-input" value={choisie ?? ""} disabled={desactive || !cibles.length}
-      onChange={(e) => onChoisir(e.target.value)}>
-      {!cibles.length && <option value="">Aucun format possible</option>}
-      {cibles.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.libelle} ({c.extension}){compte ? ` · ${compte(c.id)}/${total} fichiers` : ""}
-        </option>
+/** Groupe de boutons exclusifs : un seul arrêt de tabulation, flèches pour changer (comme des boutons radio). */
+function useFleches(valeurs: string[], choisie: string, onChoisir: (v: string) => void) {
+  const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
+  const onKeyDown = (e: React.KeyboardEvent, i: number) => {
+    const pas = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!pas) return;
+    e.preventDefault();
+    const j = (i + pas + valeurs.length) % valeurs.length;
+    onChoisir(valeurs[j]);
+    refs.current[j]?.focus();
+  };
+  const props = (v: string, i: number) => ({
+    ref: (el: HTMLButtonElement | null) => { refs.current[i] = el; },
+    role: "radio" as const, "aria-checked": v === choisie, tabIndex: v === choisie ? 0 : -1,
+    onKeyDown: (e: React.KeyboardEvent) => onKeyDown(e, i), onClick: () => onChoisir(v),
+  });
+  return props;
+}
+
+const ChoixMode: React.FC<{ format: boolean; desactive: boolean; onChoisir: (format: boolean) => void }> = ({ format, desactive, onChoisir }) => {
+  const props = useFleches(["app", "format"], format ? "format" : "app", (v) => onChoisir(v === "format"));
+  return (
+    <div role="radiogroup" aria-label="Choisir par app ou par format" className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5">
+      {[["app", "Pour une app"], ["format", "Vers un format"]].map(([v, libelle], i) => (
+        <button key={v} type="button" disabled={desactive} {...props(v, i)}
+          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+            (v === "format") === format ? "bg-surface text-ink shadow-sm" : "text-ink-muted hover:text-ink"}`}>
+          {libelle}
+        </button>
       ))}
-    </select>
-    {choisie && (() => {
-      const c = cibles.find((x) => x.id === choisie);
-      return c ? <span className="text-[13px] text-ink-muted">{c.description}{c.pour.length ? ` Utilisé par ${c.pour.join(", ")}.` : ""}</span> : null;
-    })()}
-  </div>
-);
+    </div>
+  );
+};
+
+const ChoixDestination: React.FC<{ destinations: Destination[]; choisie: string; desactive: boolean; onChoisir: (id: string) => void }> = ({ destinations, choisie, desactive, onChoisir }) => {
+  const props = useFleches(destinations.map((d) => d.id), choisie, onChoisir);
+  return (
+    <div role="radiogroup" aria-labelledby="titre-destination" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+      {destinations.map((d, i) => (
+        <button key={d.id} type="button" disabled={desactive} {...props(d.id, i)}
+          className={`${i === destinations.length - 1 && destinations.length % 2 ? "col-span-2 sm:col-span-1" : ""} rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+            d.id === choisie ? "border-accent bg-accent-softer text-ink ring-1 ring-accent" : "border-line bg-surface text-ink-body hover:border-line-strong hover:bg-surface-2"
+          }`}>
+          {d.bouton || d.nom}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+const ChoixFormat: React.FC<{ cibles: Cible[]; choisie: string | null; compte: ((id: string) => number) | null; total: number; desactive: boolean; onChoisir: (id: string) => void }> = ({ cibles, choisie, compte, total, desactive, onChoisir }) => {
+  const familles = [...new Set(cibles.map((c) => c.famille))];
+  const c = cibles.find((x) => x.id === choisie);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="format-arrivee" className="text-sm font-medium text-ink">Format d'arrivée</label>
+      <select id="format-arrivee" className="nn-input max-w-md" value={choisie ?? ""} disabled={desactive || !cibles.length}
+        onChange={(e) => onChoisir(e.target.value)} aria-describedby={c ? "format-arrivee-aide" : undefined}>
+        {!cibles.length && <option value="">Aucun format possible pour ces fichiers</option>}
+        {familles.map((f) => (
+          <optgroup key={f} label={f}>
+            {cibles.filter((x) => x.famille === f).map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.libelle} ({x.extension}){compte ? ` · ${compte(x.id)}/${total} fichiers` : ""}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {c && <span id="format-arrivee-aide" className="text-[13px] text-ink-muted">{c.description}{c.pour.length ? ` Utilisé par ${c.pour.join(", ")}.` : ""}</span>}
+    </div>
+  );
+};
 
 const ChampOption: React.FC<{ cible: Cible; option: Option; valeur: Valeur; onChange: (v: Valeur) => void }> = ({ cible, option, valeur, onChange }) => {
   const id = `option-${cible.id}-${option.id}`;
@@ -376,6 +473,10 @@ const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => champ.current?.click()}>
             Changer
           </button>
+          <button type="button" className="text-sm text-ink-muted underline-offset-2 hover:underline" onClick={() => onChange(null)}
+            aria-label={`Oublier le modèle ${fichier.name}`}>
+            Oublier
+          </button>
         </div>
       ) : (
         <button type="button" className="nn-btn nn-btn-secondary" aria-describedby={`${id}-titre ${id}-aide`} onClick={() => champ.current?.click()}>
@@ -384,7 +485,11 @@ const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null
       )}
       <input ref={champ} id={id} type="file" accept={option.accepte.join(",")} className="hidden" aria-labelledby={`${id}-titre`}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onChange(f); e.target.value = ""; }} />
-      {option.aide && <span id={`${id}-aide`} className="text-[13px] text-ink-muted">{option.aide}</span>}
+      {option.aide && (
+        <span id={`${id}-aide`} className="text-[13px] text-ink-muted">
+          {option.aide} Le modèle choisi est retenu sur ce poste pour la prochaine fois.
+        </span>
+      )}
     </div>
   );
 };
@@ -416,13 +521,18 @@ const Actions: React.FC<{
   </div>
 );
 
-const Bilan: React.FC<{ convertis: number; echecs: number; prets: number; laisses: number; aRefaire: number; destination: Destination | null }> = ({ convertis, echecs, prets, laisses, aRefaire, destination }) => {
+const Bilan: React.FC<{
+  convertis: number; echecs: number; prets: number; nonPris: number; inutiles: number; aRefaire: number;
+  destination: Destination | null; cibleAutre: Cible | null;
+}> = ({ convertis, echecs, prets, nonPris, inutiles, aRefaire, destination, cibleAutre }) => {
   const morceaux: React.ReactNode[] = [];
   if (convertis) morceaux.push(<span key="c" className="nn-chip nn-chip-success">{pluriel(convertis, "converti", "convertis")}</span>);
   if (echecs) morceaux.push(<span key="e" className="nn-chip nn-chip-danger">{pluriel(echecs, "échec", "échecs")}</span>);
   if (aRefaire) morceaux.push(<span key="r" className="nn-chip nn-chip-warning">{pluriel(aRefaire, "à refaire", "à refaire")}</span>);
   if (prets) morceaux.push(<span key="p" className="nn-chip">{pluriel(prets, "déjà prêt", "déjà prêts")}{destination ? ` pour ${destination.nom}` : ""}</span>);
-  if (laisses) morceaux.push(<span key="l" className="nn-chip">{pluriel(laisses, "laissé de côté", "laissés de côté")}</span>);
+  if (inutiles) morceaux.push(<span key="i" className="nn-chip">{pluriel(inutiles, "fichier", "fichiers")}
+    {destination ? ` pas utile${inutiles > 1 ? "s" : ""} pour ${destination.nom}` : ` qui ne se convertissent pas en ${cibleAutre?.libelle ?? "ce format"}`}</span>);
+  if (nonPris) morceaux.push(<span key="n" className="nn-chip">{pluriel(nonPris, "format non pris en charge", "formats non pris en charge")}</span>);
   return morceaux.length ? <p aria-live="polite" className="m-0 flex flex-wrap gap-1.5">{morceaux}</p> : null;
 };
 
@@ -484,7 +594,7 @@ const LigneFichier: React.FC<{
   else if (plan.type === "ignore") statut = <span className="text-ink-subtle">Ne sera pas converti</span>;
   else if (plan.type === "inutilisable") statut = <span className="text-ink-subtle">{pourQui ? `Pas utile pour ${pourQui} : choisissez une conversion` : "Ne se convertit pas dans ce format"}</span>;
   else if (etat.etape === "en-cours") statut = <span className="text-accent">Conversion en {plan.cible.libelle}…</span>;
-  else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">→ {plan.cible.libelle} : choisissez le modèle à droite</span>;
+  else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">→ {plan.cible.libelle} : choisissez le modèle dans les options</span>;
   else if (perime) statut = <span className="nn-chip nn-chip-warning">Réglages modifiés : à refaire</span>;
   else if (etat.etape === "ok") statut = <span className="nn-chip nn-chip-success">Converti en {plan.cible.libelle}</span>;
   else if (etat.etape === "erreur") statut = <span className="nn-chip nn-chip-danger">Échec</span>;
@@ -504,7 +614,7 @@ const LigneFichier: React.FC<{
         {cibles && cibles.length > 0 && (
           <select className="nn-input w-auto max-w-[220px] py-1 text-[13px]" value={automatique ? "auto" : entree.choix} disabled={desactive}
             aria-label={`Conversion de ${fichier.name}`} onChange={(e) => onChoix(e.target.value)}>
-            <option value="auto">{pourQui ? `Automatique pour ${pourQui}` : "Format choisi à droite"}</option>
+            <option value="auto">{pourQui ? `Automatique pour ${pourQui}` : "Format choisi à l’étape 1"}</option>
             {cibles.map((id) => parId.get(id)).filter(Boolean).map((c) => (
               <option key={c!.id} value={c!.id}>{c!.libelle} ({c!.extension})</option>
             ))}
@@ -517,7 +627,7 @@ const LigneFichier: React.FC<{
         </button>
       </div>
       {etat.etape === "erreur" && !perime && <ErreurFichier message={etat.message} technique={etat.technique} />}
-      {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} aRefaire={plan.type === "convertir"} />}
+      {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} />}
     </li>
   );
 };
@@ -537,17 +647,13 @@ const ErreurFichier: React.FC<{ message: string; technique: string | null }> = (
   </div>
 );
 
-const Sortie: React.FC<{ resultat: Resultat; perime: boolean; aRefaire: boolean }> = ({ resultat, perime, aRefaire }) => {
+const Sortie: React.FC<{ resultat: Resultat; perime: boolean }> = ({ resultat, perime }) => {
   const [ouvert, setOuvert] = React.useState(false);
+  const [detail, setDetail] = React.useState(false);
+  const replie = perime && !detail; // résultat d'anciens réglages : seulement le fichier, le détail sur demande
   return (
-    <div className="flex flex-col gap-2 border-t border-line pt-3">
-      {perime && (
-        <p className="m-0 text-[13px] text-ink-muted">
-          {aRefaire
-            ? "Résultat obtenu avec les réglages précédents : toujours téléchargeable, ou à refaire avec le bouton Convertir."
-            : "Résultat d'une conversion précédente : toujours téléchargeable, mais pas compris dans le .zip."}
-        </p>
-      )}
+    <div className={`flex flex-col gap-2 border-t border-line pt-3 ${perime ? "opacity-80" : ""}`}>
+      {perime && <span className="text-[12px] font-medium uppercase tracking-wide text-ink-subtle">Résultat précédent</span>}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {resultat.fichiers.map((f: FichierConverti) => (
           <li key={f.nom} className="flex flex-wrap items-center gap-2">
@@ -559,14 +665,21 @@ const Sortie: React.FC<{ resultat: Resultat; perime: boolean; aRefaire: boolean 
           </li>
         ))}
       </ul>
-      {resultat.rapport.length > 0 && (
+      {replie && (resultat.rapport.length > 0 || resultat.avertissements.length > 0 || aUnApercu(resultat)) && (
+        <div>
+          <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => setDetail(true)}>
+            Voir le détail
+          </button>
+        </div>
+      )}
+      {!replie && resultat.rapport.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px] text-ink-muted">
           {resultat.rapport.map((ligne, i) => (
             <li key={i} className="flex gap-2"><span className="mt-px shrink-0 text-success"><IconeOk /></span>{ligne}</li>
           ))}
         </ul>
       )}
-      {resultat.avertissements.length > 0 && (
+      {!replie && resultat.avertissements.length > 0 && (
         <div className="flex gap-2 rounded border border-warning-line bg-warning-soft px-3 py-2.5 text-[13px] text-warning-text">
           <span className="mt-px shrink-0"><IconeAttention /></span>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
@@ -574,7 +687,7 @@ const Sortie: React.FC<{ resultat: Resultat; perime: boolean; aRefaire: boolean 
           </ul>
         </div>
       )}
-      {aUnApercu(resultat) && (
+      {!replie && aUnApercu(resultat) && (
         <div>
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
             {ouvert ? "Masquer l'aperçu" : "Voir l'aperçu"}

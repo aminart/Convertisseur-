@@ -11,6 +11,18 @@
 - Option « Le document commence à la page » (ou « à la diapositive ») : les premières pages du modèle (couverture,
   sommaire…) sont gardées et le document vient ensuite.
 - Les options d'une conversion peuvent demander un second fichier (le modèle), envoyé avec chaque conversion.
+- Destination « Word et PowerPoint à la charte » : le choix du modèle s'affiche dès qu'on la choisit.
+- Le modèle choisi est retenu sur le poste (dans le navigateur) d'une visite à l'autre ; bouton « Oublier ».
+
+### Modifié
+
+- La page Convertir se lit en trois étapes numérotées : 1. Pour quoi faire ? (« Pour une app » ou « Vers un
+  format », avec les formats rangés par famille), 2. Vos fichiers (rappel de l'app ou du format choisi),
+  3. Convertir.
+- Après un changement d'app ou de réglages, une seule bannière signale les résultats précédents, qui restent
+  téléchargeables mais repliés (« Voir le détail »).
+- Le bilan distingue les fichiers « pas utiles pour cette app » et les « formats non pris en charge ».
+- Choix de l'app au clavier : un seul arrêt de tabulation, flèches pour changer.
 
 ## [0.3.0] — 2026-12-07
 

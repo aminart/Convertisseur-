@@ -324,6 +324,7 @@ class Destination:
     description: str
     preferences: tuple[str, ...]
     tel_quel: frozenset[str]
+    bouton: str = ""  # libellé du bouton, si le nom (utilisé dans « pour <nom> ») ne convient pas
 
 
 DESTINATIONS: tuple[Destination, ...] = (
@@ -335,6 +336,9 @@ DESTINATIONS: tuple[Destination, ...] = (
                 ("markdown",), frozenset({".pdf", ".docx", ".pptx", ".html", ".htm", ".md", ".csv", ".json"})),
     Destination("auditergo", "AuditErgo", "Tableaux CSV et JSON en classeur Excel, le format des fichiers d'audit.",
                 ("xlsx",), frozenset({".xlsx"})),
+    Destination("charte", "la charte", "Vos Word et PowerPoint remis dans le modèle de l'entreprise (.dotx, .potx…) : "
+                "choisissez le modèle dans les options.",
+                ("docx-modele", "pptx-modele"), frozenset(), bouton="Word et PowerPoint à la charte"),
 )
 TOUTES_LES_SOURCES = frozenset().union(*(c.sources for c in CIBLES))
 

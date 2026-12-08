@@ -245,3 +245,9 @@ def test_api_sans_modele_ou_mauvais_modele(client):
     catalogue = client.get("/api/conversions").json()
     option = next(c for c in catalogue["cibles"] if c["id"] == "pptx-modele")["options"][0]
     assert (option["type"], option["accepte"]) == ("fichier", [".potx", ".pptx"])
+
+
+def test_destination_charte(client):
+    charte = next(d for d in client.get("/api/conversions").json()["destinations"] if d["id"] == "charte")
+    assert charte["preferences"] == ["docx-modele", "pptx-modele"] and charte["tel_quel"] == []
+    assert (charte["nom"], charte["bouton"]) == ("la charte", "Word et PowerPoint à la charte")

@@ -29,7 +29,10 @@ export interface Cible {
 
 export interface Destination {
   id: string;
+  /** Utilisé dans « pour <nom> ». */
   nom: string;
+  /** Libellé du bouton. */
+  bouton: string;
   description: string;
   preferences: string[];
   tel_quel: string[];

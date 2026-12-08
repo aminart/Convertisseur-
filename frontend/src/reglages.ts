@@ -3,6 +3,8 @@ import { Valeurs } from "./api";
 
 export interface Reglages {
   destination: string;
+  /** La dernière app choisie, retrouvée en repassant de « Vers un format » à « Pour une app ». */
+  derniereApp: string;
   cibleManuelle: string | null;
   options: Record<string, Valeurs>;
 }

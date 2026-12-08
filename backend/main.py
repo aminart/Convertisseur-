@@ -73,8 +73,8 @@ def conversions() -> dict[str, object]:
             for c in CIBLES
         ],
         "destinations": [
-            {"id": d.id, "nom": d.nom, "description": d.description, "preferences": list(d.preferences),
-             "tel_quel": sorted(d.tel_quel)}
+            {"id": d.id, "nom": d.nom, "bouton": d.bouton or d.nom, "description": d.description,
+             "preferences": list(d.preferences), "tel_quel": sorted(d.tel_quel)}
             for d in DESTINATIONS
         ],
     }
