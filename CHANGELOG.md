@@ -57,8 +57,11 @@
 - Beaucoup moins de texte : descriptions des apps et des formats en info-bulle, aides des options raccourcies,
   « Comment ça marche » en trois lignes, compte rendu de chaque fichier replié (« Voir le détail », avec le nombre de
   remarques), page Formats sans les cartes par destination ni la colonne « Résultat », page À propos retirée.
-- Pendant la conversion : le fichier en cours (« Fichier 3 sur 6 : … ») au-dessus de la barre, annoncé aux lecteurs
+- Pendant la conversion : le fichier en cours (« En cours : … ») au-dessus de la barre, annoncé aux lecteurs
   d'écran.
+- Mise au modèle environ 8 fois plus rapide : l'aperçu du Word ou du PowerPoint produit n'est plus calculé à chaque
+  conversion (95 % du temps), mais seulement quand on clique sur « Voir l'aperçu ».
+- Une conversion longue ne bloque plus l'app : le serveur la fait à part et continue de répondre pendant ce temps.
 
 ## [0.3.0] — 2026-12-07
 

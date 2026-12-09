@@ -155,6 +155,7 @@ TEXTES: dict[str, str] = {
     "Ce projet ne contient ni carte d'expérience, ni Flow, ni Arborescence : rien à dessiner dans draw.io.":
         "This project has no experience map, Flow or Sitemap: nothing to draw in draw.io.",
     "Ce fichier CSV est vide.": "This CSV file is empty.",
+    "Aperçu indisponible pour ce fichier.": "Preview unavailable for this file.",
     "Ce fichier deviendrait énorme une fois ouvert (plus de 1 Go) : il est peut-être piégé ou abîmé. Ouvrez-le dans son logiciel et enregistrez-le de nouveau.":
         "This file would become huge once opened (over 1 GB): it may be booby-trapped or damaged. Open it in its application and save it again.",
     "Une page de ce schéma draw.io est démesurée une fois décompressée (plus de 50 Mo) : il est peut-être piégé ou abîmé.":

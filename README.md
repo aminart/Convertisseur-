@@ -175,7 +175,7 @@ Publier : notez les changements dans `CHANGELOG.md` (« Non publié »), puis un
 |---|---|
 | `backend/app_info.py` | Identité de l'app (id, nom, programme, port). |
 | `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. |
-| `backend/main.py` | Serveur : `/health`, `/api/conversions`, `/api/analyser`, `/api/sections`, `/api/convertir`, `/api/archive`, interface. |
+| `backend/main.py` | Serveur : `/health`, `/api/conversions`, `/api/analyser`, `/api/sections`, `/api/convertir`, `/api/apercu`, `/api/archive`, interface. |
 | `backend/securite.py` | Protection de l'API locale (voir SECURITY.md). |
 | `backend/traduction.py` | Version anglaise de ce que renvoie le serveur. |
 | `backend/conversions/` | Le catalogue et les conversions. |

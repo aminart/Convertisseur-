@@ -119,6 +119,13 @@ export async function sectionsDe(fichier: File, cible: string, modele: File): Pr
   return lire<Rangement>(await appeler("/api/sections", { method: "POST", body: corps }), t("Sections illisibles pour {nom}.", { nom: fichier.name }));
 }
 
+/** Le texte d'un Word ou d'un PowerPoint produit, demandé seulement quand on ouvre son aperçu (il est lent à calculer). */
+export async function apercuOffice(f: FichierConverti): Promise<{ apercu: string; apercu_tronque: boolean }> {
+  const corps = new FormData();
+  corps.append("fichier", blobDe(f), f.nom);
+  return lire(await appeler("/api/apercu", { method: "POST", body: corps }), t("Aperçu indisponible."));
+}
+
 export async function convertir(fichier: File, cible: string, options: Valeurs, modele: File | null = null,
   plan: Place[] | null = null): Promise<Resultat> {
   const corps = new FormData();

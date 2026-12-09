@@ -6,22 +6,24 @@
 import React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { FichierConverti, Resultat, blobDe, extensionDe, texteDe } from "./api";
+import { FichierConverti, Resultat, apercuOffice, blobDe, extensionDe, texteDe } from "./api";
 import { t } from "./i18n";
 
 const cadre = "mt-2 max-h-[520px] overflow-auto rounded-lg border border-line bg-surface p-4";
 
 export const aUnApercu = (resultat: Resultat): boolean =>
-  Boolean(resultat.apercu) || resultat.fichiers.some((f) => APERCUS.has(extensionDe(f.nom)) || f.type.startsWith("image/"));
+  Boolean(resultat.apercu) || resultat.fichiers.some((f) => APERCUS.has(extensionDe(f.nom)) || OFFICE.has(extensionDe(f.nom))
+    || f.type.startsWith("image/"));
 
 const APERCUS = new Set([".md", ".csv", ".json", ".mapline", ".drawio"]);
+const OFFICE = new Set([".docx", ".pptx"]);
 
 export const Apercu: React.FC<{ resultat: Resultat }> = ({ resultat }) => {
   const fichier = resultat.fichiers.find((f) => APERCUS.has(extensionDe(f.nom)) || f.type.startsWith("image/"));
   if (!fichier) {
-    // Word et PowerPoint : le serveur envoie leur texte en Markdown
-    const office = resultat.apercu && resultat.fichiers.some((f) => [".docx", ".pptx"].includes(extensionDe(f.nom)));
-    if (office) return <Garde texte={resultat.apercu}><ApercuMarkdown texte={resultat.apercu!} /></Garde>;
+    // Word et PowerPoint : leur texte en Markdown, demandé au serveur à l'ouverture de l'aperçu
+    const office = resultat.fichiers.find((f) => OFFICE.has(extensionDe(f.nom)));
+    if (office) return <ApercuOffice fichier={office} />;
     return <Texte texte={resultat.apercu ?? ""} tronque={resultat.apercu_tronque} />;
   }
   const ext = extensionDe(fichier.nom);
@@ -35,6 +37,28 @@ export const Apercu: React.FC<{ resultat: Resultat }> = ({ resultat }) => {
         : <ApercuDrawio texte={texteDe(fichier)} />}
     </Garde>
   );
+};
+
+/** Déjà calculés, pour ne pas les redemander en rouvrant l'aperçu. */
+const textesOffice = new WeakMap<FichierConverti, string>();
+
+const ApercuOffice: React.FC<{ fichier: FichierConverti }> = ({ fichier }) => {
+  const [etat, setEtat] = React.useState<{ texte?: string; erreur?: string }>(() => ({ texte: textesOffice.get(fichier) }));
+  React.useEffect(() => {
+    if (textesOffice.has(fichier)) return;
+    let actif = true;
+    apercuOffice(fichier)
+      .then((r) => {
+        const texte = r.apercu + (r.apercu_tronque ? "\n\n…" : "");
+        textesOffice.set(fichier, texte);
+        if (actif) setEtat({ texte });
+      })
+      .catch((e: Error) => actif && setEtat({ erreur: e.message }));
+    return () => { actif = false; };
+  }, [fichier]);
+  if (etat.erreur) return <Texte texte={etat.erreur} tronque={false} />;
+  if (etat.texte === undefined) return <p className="mt-2 text-sm text-ink-muted">{t("Préparation de l'aperçu…")}</p>;
+  return <Garde texte={etat.texte}><ApercuMarkdown texte={etat.texte} /></Garde>;
 };
 
 /** Si un aperçu dessiné échoue, on montre le texte brut plutôt qu'une page cassée. */

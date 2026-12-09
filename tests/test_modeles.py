@@ -231,7 +231,11 @@ def test_api_word_au_modele(client):
     assert r.status_code == 200, r.text
     corps = r.json()
     assert [f["nom"] for f in corps["fichiers"]] == ["rapport - mis au modèle.docx"]
-    assert "# Mon titre" in corps["apercu"]
+    assert corps["apercu"] is None  # calculé à part, sur demande
+    import base64
+    sortie = base64.b64decode(corps["fichiers"][0]["base64"])
+    r = client.post("/api/apercu", files={"fichier": (corps["fichiers"][0]["nom"], sortie)})
+    assert r.status_code == 200 and "# Mon titre" in r.json()["apercu"]
 
 
 def test_api_sans_modele_ou_mauvais_modele(client):

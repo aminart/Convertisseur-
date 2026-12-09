@@ -23,10 +23,11 @@ def _envois():
         "/api/convertir": {"files": {"fichier": ("a.csv", b"a;b\n1;2\n")}, "data": {"cible": "json"}},
         "/api/sections": {"files": fichiers, "data": {"cible": "docx-modele"}},
         "/api/archive": {"json": {"fichiers": [{"nom": "a.txt", "base64": "YQ=="}]}},
+        "/api/apercu": {"files": {"fichier": ("rapport.docx", _document_word())}},
     }
 
 
-@pytest.mark.parametrize("chemin", ["/api/analyser", "/api/convertir", "/api/sections", "/api/archive"])
+@pytest.mark.parametrize("chemin", ["/api/analyser", "/api/convertir", "/api/sections", "/api/archive", "/api/apercu"])
 def test_toutes_les_routes_refusent_un_autre_site(client, chemin):
     envoi = _envois()[chemin]
     assert client.post(chemin, headers=PIEGE, **envoi).status_code == 403
@@ -109,3 +110,11 @@ def test_plan_piege_refuse(client):
     for plan in ('[0, 0, 0, 0, 999]', '[true, null, null, null, null]', '{"a": 1}', '["../x", 0, 0, 0, 0]', '[[0], 0, 0, 0, 0]'):
         r = client.post("/api/convertir", files=fichiers, data={"cible": "docx-modele", "options": json.dumps({"sections": True}), "plan": plan})
         assert r.status_code == 422, plan
+
+
+def test_apercu_sur_demande(client, plafond_bas):
+    r = client.post("/api/apercu", files={"fichier": ("rapport.docx", _document_word())})
+    assert r.status_code == 200 and "Contexte" in r.json()["apercu"]
+    assert client.post("/api/apercu", files={"fichier": ("a.csv", b"a;b")}).status_code == 422
+    r = client.post("/api/apercu", files={"fichier": ("bombe.docx", _docx_gonfle(3))})
+    assert r.status_code == 422 and "énorme" in r.json()["detail"]

@@ -13,13 +13,14 @@ from pathlib import PurePath
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 import securite
 from traduction import langue, titre, traduire
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
-from conversions import (CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, archive_suspecte, cibles_pour,
-                         diagnostic, verifier_modele)
+from conversions import (CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, apercu_office, archive_suspecte,
+                         cibles_pour, diagnostic, verifier_modele)
 
 TAILLE_MAX = 200 * 1024 * 1024  # 200 Mo par fichier
 APERCU_MAX = 300_000  # caractères d'aperçu renvoyés à l'interface
@@ -119,7 +120,8 @@ async def analyser(fichier: UploadFile = File(...)) -> dict[str, object]:
     nom = fichier.filename or "document"
     extension = _extension(nom)
     contenu = await _lire(fichier)
-    return {"nom": nom, "extension": extension, "cibles": [c.id for c in cibles_pour(extension, contenu)]}
+    cibles = await run_in_threadpool(cibles_pour, extension, contenu)
+    return {"nom": nom, "extension": extension, "cibles": [c.id for c in cibles]}
 
 
 def _cible(nom: str, extension: str, cible: str):
@@ -156,7 +158,7 @@ async def sections(requete: Request, fichier: UploadFile = File(...), cible: str
     contenu = await _lire(fichier)
     try:
         nom_modele, donnees = verifier_modele(contenu, extension, lues)
-        sections_modele, parties, plan = choisie.sections(contenu, donnees, nom_modele)
+        sections_modele, parties, plan = await run_in_threadpool(choisie.sections, contenu, donnees, nom_modele)
     except ConversionError as exc:
         raise ErreurConversion(str(exc)) from exc
     except Exception as exc:
@@ -192,7 +194,8 @@ async def convertir(requete: Request, fichier: UploadFile = File(...), cible: st
     if piege:
         raise ErreurConversion(piege)
     try:
-        resultat = choisie.convertir(contenu, extension, _radical(nom), lues)
+        # À part : pendant une longue conversion, le serveur continue de répondre (autres fichiers, /health)
+        resultat = await run_in_threadpool(choisie.convertir, contenu, extension, _radical(nom), lues)
     except ConversionError as exc:
         raise ErreurConversion(str(exc), getattr(exc, "technique", None)) from exc
     except Exception as exc:  # fichier abîmé ou inattendu : message lisible, détail dans le journal (sans le contenu)
@@ -213,6 +216,21 @@ async def convertir(requete: Request, fichier: UploadFile = File(...), cible: st
         "apercu": apercu[:APERCU_MAX] if apercu else None,
         "apercu_tronque": bool(apercu and len(apercu) > APERCU_MAX),
     }
+
+
+@app.post("/api/apercu")
+async def apercu(fichier: UploadFile = File(...)) -> dict[str, object]:
+    """Le texte d'un Word ou d'un PowerPoint produit, pour l'aperçu : calculé seulement quand on le demande."""
+    extension = _extension(fichier.filename or "")
+    contenu = await _lire(fichier)
+    piege = archive_suspecte(contenu, extension)
+    if piege:
+        raise ErreurConversion(piege)
+    try:
+        texte = await run_in_threadpool(apercu_office, contenu, extension)
+    except Exception as exc:
+        raise ErreurConversion("Aperçu indisponible pour ce fichier.", f"{type(exc).__name__} : {exc}") from exc
+    return {"apercu": texte[:APERCU_MAX], "apercu_tronque": len(texte) > APERCU_MAX}
 
 
 class FichierArchive(BaseModel):

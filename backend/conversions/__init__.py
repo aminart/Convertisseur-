@@ -187,12 +187,19 @@ def _au_modele(appliquer: Callable[..., tuple[bytes, list[str], list[str]]],
             if plan is None:
                 plan = lister(content, modele, nom_modele)[2]
         sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("debut", 1), plan)
-        try:  # aperçu : le texte du résultat
-            apercu = convert_to_markdown(sortie, extension, stem)
-        except Exception:
-            apercu = None
-        return Resultat([(f"{stem} - mis au modèle{extension}", sortie)], rapport, avertissements, apercu)
+        # Pas d'aperçu ici : c'était 95 % du temps de conversion ; l'interface le demande à /api/apercu, sur clic
+        return Resultat([(f"{stem} - mis au modèle{extension}", sortie)], rapport, avertissements)
     return convertir
+
+
+APERCU_OFFICE = {".docx", ".pptx"}
+
+
+def apercu_office(content: bytes, extension: str) -> str:
+    """Le texte d'un Word ou d'un PowerPoint produit, en Markdown, pour l'aperçu (demandé à part : il est lent)."""
+    if extension not in APERCU_OFFICE:
+        raise ValueError("Pas d'aperçu pour ce type de fichier.")
+    return convert_to_markdown(content, extension, "apercu")
 
 
 def _n(nombre: int, un: str, plusieurs: str) -> str:

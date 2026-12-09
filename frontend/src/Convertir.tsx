@@ -93,7 +93,13 @@ const FILTRES: [Filtre, string][] = [["tous", "Tous"], ["echecs", "Échecs"], ["
 /** Au-delà, la liste se filtre et les comptes rendus sont repliés. */
 const LISTE_LONGUE = 5;
 
-type Progression = { fait: number; total: number; nom: string | null };
+/** fait : conversions terminées ; noms : fichiers en cours (plusieurs à la fois). */
+type Progression = { fait: number; total: number; noms: string[] };
+/**
+ * Conversions envoyées en même temps au serveur. Mesuré (6 gros Word mis au modèle, 4 cœurs) : 1,3 s à 1, 2 ou 3
+ * à la fois. Python ne calcule que sur un cœur, envoyer plus de fichiers à la fois ne fait que prendre plus de mémoire.
+ */
+const SIMULTANEES = 1;
 
 const signatureDe = (cible: Cible, options: Record<string, Valeurs>, modeles: Record<string, File | null>) => {
   const m = modeles[cible.id];
@@ -274,17 +280,31 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
       signature: l.signature!, places: l.placeDe }));
     if (!travail.length) return;
     setErreurArchive(null);
-    for (const [i, t] of travail.entries()) {
-      setProgression({ fait: i, total: travail.length, nom: t.fichier.name });
-      modifier(t.cle, { etat: { etape: "en-cours" } });
-      try {
-        const resultat = await convertir(t.fichier, t.cible.id, options[t.cible.id], modeles[t.cible.id] ?? null, t.places);
-        modifier(t.cle, { etat: { etape: "ok", resultat, signature: t.signature } });
-      } catch (err) {
-        modifier(t.cle, { etat: { etape: "erreur", signature: t.signature,
-          message: err instanceof Error ? err.message : String(err), technique: err instanceof ErreurApi ? err.technique : null } });
+    // Plusieurs fichiers à la fois, dans l'ordre de la liste ; chaque résultat s'affiche dès qu'il arrive
+    let suivant = 0;
+    let fait = 0;
+    const enCoursNoms: string[] = [];
+    const avancer = () => setProgression({ fait, total: travail.length, noms: [...enCoursNoms] });
+    avancer();
+    const ouvrier = async () => {
+      while (suivant < travail.length) {
+        const tache = travail[suivant++];
+        enCoursNoms.push(tache.fichier.name);
+        avancer();
+        modifier(tache.cle, { etat: { etape: "en-cours" } });
+        try {
+          const resultat = await convertir(tache.fichier, tache.cible.id, options[tache.cible.id], modeles[tache.cible.id] ?? null, tache.places);
+          modifier(tache.cle, { etat: { etape: "ok", resultat, signature: tache.signature } });
+        } catch (err) {
+          modifier(tache.cle, { etat: { etape: "erreur", signature: tache.signature,
+            message: err instanceof Error ? err.message : String(err), technique: err instanceof ErreurApi ? err.technique : null } });
+        }
+        enCoursNoms.splice(enCoursNoms.indexOf(tache.fichier.name), 1);
+        fait++;
+        avancer();
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(SIMULTANEES, travail.length) }, ouvrier));
     setProgression(null);
   };
 
@@ -305,7 +325,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const changerOption = (cible: Cible, id: string, valeur: Valeur) =>
     setOptions((o) => ({ ...o, [cible.id]: { ...o[cible.id], [id]: valeur } }));
 
-  const libelleBouton = enCours ? t("Conversion… {fait}/{total}", { fait: progression!.fait + 1, total: progression!.total })
+  const libelleBouton = enCours ? t("Conversion… {fait}/{total}", { fait: progression!.fait, total: progression!.total })
     : aConvertir.length ? tn(aConvertir.length, "Convertir le fichier", "Convertir {n} fichiers")
     : bilan.convertis ? t("Tout est converti") : t("Convertir");
   const actions = (
@@ -637,7 +657,7 @@ const Actions: React.FC<{
   <div className="flex flex-col gap-2">
     {/* Annoncé aux lecteurs d'écran : quel fichier, et où on en est */}
     <p className="m-0 min-w-0 truncate text-[13px] text-ink-muted empty:hidden" aria-live="polite">
-      {progression?.nom ? t("Fichier {n} sur {total} : {nom}", { n: progression.fait + 1, total: progression.total, nom: progression.nom }) : ""}
+      {progression?.noms.length ? t("En cours : {noms}", { noms: progression.noms.join(", ") }) : ""}
     </p>
     {progression && (
       <div role="progressbar" aria-label={t("Progression de la conversion")} aria-valuemin={0} aria-valuemax={progression.total}
