@@ -1,6 +1,6 @@
 import React from "react";
 import { Catalogue, chargerCatalogue } from "./api";
-import { Alerte, Convertir } from "./Convertir";
+import { Alerte, Convertir, GUIDE } from "./Convertir";
 import { Formats } from "./Formats";
 
 /*
@@ -68,7 +68,7 @@ export const App: React.FC = () => {
         {/* La page de conversion reste montée : changer d'onglet ne perd pas les fichiers déposés */}
         {catalogue && <div className={page === "convertir" ? "flex flex-col gap-6" : "hidden"}><Convertir catalogue={catalogue} /></div>}
         {catalogue && page === "formats" && <Formats catalogue={catalogue} />}
-        {page === "a-propos" && <APropos sante={sante} />}
+        {page === "a-propos" && <APropos sante={sante} catalogue={catalogue} />}
         {!catalogue && !erreur && page !== "a-propos" && <p className="m-0 text-sm text-ink-muted">Chargement…</p>}
       </main>
     </div>
@@ -98,7 +98,7 @@ const BoutonTheme: React.FC = () => {
   );
 };
 
-const APropos: React.FC<{ sante: Sante | null }> = ({ sante }) => (
+const APropos: React.FC<{ sante: Sante | null; catalogue: Catalogue | null }> = ({ sante, catalogue }) => (
   <>
     <div className="nn-page-head">
       <div>
@@ -106,18 +106,55 @@ const APropos: React.FC<{ sante: Sante | null }> = ({ sante }) => (
         <p className="nn-page-subtitle">Le convertisseur multiformat de la suite Studio Dock.</p>
       </div>
     </div>
-    <dl className="nn-card m-0 grid gap-x-6 gap-y-3 p-6 text-sm" style={{ gridTemplateColumns: "180px minmax(0, 1fr)" }}>
+    <div className="grid items-start gap-6 lg:grid-cols-2">
+      <section aria-labelledby="titre-sait-faire" className="nn-card flex flex-col gap-3 p-6">
+        <h2 id="titre-sait-faire" className="m-0 text-[17px] font-bold text-ink">Ce que fait ConvertHub</h2>
+        <ul className="m-0 flex list-disc flex-col gap-2 pl-5 text-sm text-ink">
+          <li>Documents Word, PDF, PowerPoint, Excel, HTML et schémas draw.io en Markdown, pour SpecGen et DocAnalyser.</li>
+          <li>Schémas draw.io en projets Mapline : chaque page devient un Flow, une Arborescence ou une carte
+            d'expérience (et l'inverse).</li>
+          <li>Markdown et projets Mapline en document Word ou en page HTML, schémas Mermaid compris.</li>
+          <li>Word et PowerPoint mis au modèle : le contenu remis dans les styles, en-têtes, masques et thème d'un modèle
+            .dotx ou .potx, à partir de la page de votre choix.</li>
+          <li>Tableaux CSV, Excel et JSON dans tous les sens ; images PNG, JPEG et WebP.</li>
+        </ul>
+        {catalogue && (
+          <p className="m-0 text-[13px] text-ink-muted">
+            {catalogue.cibles.length} conversions en tout : le détail par format et par app est sur la page{" "}
+            <a className="text-accent underline-offset-2 hover:underline" href="#/formats">Formats</a>.
+          </p>
+        )}
+      </section>
+      <section aria-labelledby="titre-aide" className="nn-card flex flex-col gap-3 p-6">
+        <h2 id="titre-aide" className="m-0 text-[17px] font-bold text-ink">Aide</h2>
+        <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 text-sm text-ink">
+          {GUIDE.map(([titre, texte]) => <li key={titre}><span className="font-medium">{titre}.</span> <span className="text-ink-muted">{texte}</span></li>)}
+        </ol>
+        <dl className="m-0 flex flex-col gap-0.5 text-sm">
+          <dt className="mt-2 font-medium text-ink">Un fichier est en échec ?</dt>
+          <dd className="m-0 text-ink-muted">Le message dit quoi faire (fichier protégé, renommé, ancien format…) ; « Détails
+            techniques » donne l'erreur exacte, à joindre si vous signalez un problème.</dd>
+          <dt className="mt-2 font-medium text-ink">Mettre au modèle de l'entreprise ?</dt>
+          <dd className="m-0 text-ink-muted">Choisissez « Word et PowerPoint à la charte », puis le modèle dans les options.
+            Il est retenu sur ce poste pour la prochaine fois.</dd>
+          <dt className="mt-2 font-medium text-ink">Une page draw.io mal reconnue ?</dt>
+          <dd className="m-0 text-ink-muted">En Mapline, le compte rendu dit quel type a été donné à chaque page (Flow,
+            Arborescence, carte d'expérience) et pourquoi.</dd>
+        </dl>
+      </section>
+    </div>
+    <dl className="nn-card m-0 grid gap-x-6 gap-y-3 p-6 text-sm sm:grid-cols-[180px_minmax(0,1fr)]">
       <dt className="text-ink-muted">Version</dt>
       <dd className="m-0 text-ink">{sante?.version ?? "…"}</dd>
       <dt className="text-ink-muted">Confidentialité</dt>
       <dd className="m-0 text-ink">
         Les fichiers sont convertis sur ce poste, par des règles fixes : pas d'IA, pas de connexion, rien n'est gardé
-        après la conversion.
+        après la conversion. Seul le modèle choisi est retenu, dans ce navigateur.
       </dd>
       <dt className="text-ink-muted">Origine</dt>
       <dd className="m-0 text-ink">
         Reprend la conversion en Markdown de SpecGen et le convertisseur draw.io → Mapline, et y ajoute Word, HTML,
-        tableaux et images.
+        tableaux, images, cartes d'expérience et mise au modèle.
       </dd>
     </dl>
   </>

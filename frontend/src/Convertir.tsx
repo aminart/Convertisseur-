@@ -67,6 +67,8 @@ const FILTRES: [Filtre, string][] = [["tous", "Tous"], ["echecs", "Échecs"], ["
 /** Au-delà, la liste se filtre et les comptes rendus sont repliés. */
 const LISTE_LONGUE = 5;
 
+type Progression = { fait: number; total: number; nom: string | null };
+
 const signatureDe = (cible: Cible, options: Record<string, Valeurs>, modeles: Record<string, File | null>) => {
   const m = modeles[cible.id];
   return `${cible.id}|${JSON.stringify(options[cible.id])}|${m ? `${m.name}:${m.size}:${m.lastModified}` : ""}`;
@@ -103,7 +105,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   const manqueModele = (c: Cible) => optionFichier(c) !== null && !modeles[c.id];
   const [filtre, setFiltre] = React.useState<Filtre>("tous");
   const [retrait, setRetrait] = React.useState<{ avant: Entree[]; message: string } | null>(null);
-  const [progression, setProgression] = React.useState<{ fait: number; total: number } | null>(null);
+  const [progression, setProgression] = React.useState<Progression | null>(null);
   const [erreurArchive, setErreurArchive] = React.useState<string | null>(null);
   const enCours = progression !== null;
 
@@ -218,8 +220,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
     const travail = aConvertir.map((l) => ({ cle: l.entree.cle, fichier: l.entree.fichier, cible: (l.plan as { cible: Cible }).cible, signature: l.signature! }));
     if (!travail.length) return;
     setErreurArchive(null);
-    setProgression({ fait: 0, total: travail.length });
     for (const [i, t] of travail.entries()) {
+      setProgression({ fait: i, total: travail.length, nom: t.fichier.name });
       modifier(t.cle, { etat: { etape: "en-cours" } });
       try {
         const resultat = await convertir(t.fichier, t.cible.id, options[t.cible.id], modeles[t.cible.id] ?? null);
@@ -228,7 +230,6 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
         modifier(t.cle, { etat: { etape: "erreur", signature: t.signature,
           message: err instanceof Error ? err.message : String(err), technique: err instanceof ErreurApi ? err.technique : null } });
       }
-      setProgression({ fait: i + 1, total: travail.length });
     }
     setProgression(null);
   };
@@ -250,7 +251,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   const changerOption = (cible: Cible, id: string, valeur: Valeur) =>
     setOptions((o) => ({ ...o, [cible.id]: { ...o[cible.id], [id]: valeur } }));
 
-  const libelleBouton = enCours ? `Conversion… ${progression!.fait}/${progression!.total}`
+  const libelleBouton = enCours ? `Conversion… ${progression!.fait + 1}/${progression!.total}`
     : aConvertir.length ? `Convertir ${aConvertir.length > 1 ? `${aConvertir.length} fichiers` : "le fichier"}`
     : bilan.convertis ? "Tout est converti" : "Convertir";
   const actions = (
@@ -264,7 +265,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
     document.getElementById("filtre-fichiers")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const viseeCourte = destination ? `Pour ${destination.nom}` : cibleAutre ? `En ${cibleAutre.libelle} (${cibleAutre.extension})` : "Format à choisir";
-  const colonneDroite = ciblesAvecOptions.length > 0 || entrees.length > 0;
+  const colonneDroite = true; // options, conversion, ou à vide le mini-guide
 
   return (
     <>
@@ -342,7 +343,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
         </section>
 
         {colonneDroite && (
-          <aside aria-label="Options et conversion" className="flex flex-col gap-4 lg:sticky lg:top-20">
+          <aside aria-label={entrees.length ? "Options et conversion" : "Comment ça marche"} className="flex flex-col gap-4 lg:sticky lg:top-20">
+            {!entrees.length && !ciblesAvecOptions.length && <Guide />}
             {ciblesAvecOptions.map((c) => (
               <fieldset key={c.id} className="nn-card m-0 flex flex-col gap-4 p-5" disabled={enCours}>
                 <legend className="float-left mb-1 w-full p-0 text-sm font-bold text-ink">Options · {c.libelle}</legend>
@@ -391,6 +393,33 @@ const Etape: React.FC<{ n: number; id: string; children: React.ReactNode }> = ({
     <span aria-hidden="true" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-softer text-[13px] font-bold text-accent">{n}</span>
     <span><span className="sr-only">Étape {n} : </span>{children}</span>
   </h2>
+);
+
+/** Les étapes, en bref : sur l'écran vide de Convertir et dans « À propos ». */
+export const GUIDE: [string, string][] = [
+  ["Choisissez l'app ou le format", "L'app où vous utiliserez les fichiers (SpecGen, Mapline…), ou « Vers un format » pour choisir vous-même."],
+  ["Ajoutez vos fichiers", "Chacun reçoit la conversion qui convient ; ceux déjà lisibles par l'app restent tels quels."],
+  ["Convertissez et téléchargez", "Un compte rendu dit ce qui a été fait. Téléchargez fichier par fichier ou tout en .zip."],
+];
+
+const Guide: React.FC = () => (
+  <section aria-labelledby="titre-guide" className="nn-card flex flex-col gap-3 p-5">
+    <h2 id="titre-guide" className="m-0 text-sm font-bold text-ink">Comment ça marche</h2>
+    <ol className="m-0 flex list-none flex-col gap-3 p-0">
+      {GUIDE.map(([titre, texte], i) => (
+        <li key={titre} className="flex gap-2.5">
+          <span aria-hidden="true" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-softer text-[12px] font-bold text-accent">{i + 1}</span>
+          <span className="flex flex-col gap-0.5">
+            <span className="text-sm font-medium text-ink">{titre}</span>
+            <span className="text-[13px] text-ink-muted">{texte}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+    <p className="m-0 text-[13px] text-ink-muted">
+      Quel format pour quelle app ? Voyez la page <a className="text-accent underline-offset-2 hover:underline" href="#/formats">Formats</a>.
+    </p>
+  </section>
 );
 
 /** Groupe de boutons exclusifs : un seul arrêt de tabulation, flèches pour changer (comme des boutons radio). */
@@ -547,14 +576,19 @@ const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null
 /* ---------- Action, progression et bilan ---------- */
 
 const Actions: React.FC<{
-  libelle: string; desactive: boolean; onConvertir: () => void; progression: { fait: number; total: number } | null;
+  libelle: string; desactive: boolean; onConvertir: () => void; progression: Progression | null;
   archivable: boolean; nomArchive: string; onArchiver: () => void;
 }> = ({ libelle, desactive, onConvertir, progression, archivable, nomArchive, onArchiver }) => (
   <div className="flex flex-col gap-2">
+    {/* Annoncé aux lecteurs d'écran : quel fichier, et où on en est */}
+    <p className="m-0 min-w-0 truncate text-[13px] text-ink-muted empty:hidden" aria-live="polite">
+      {progression?.nom ? `Fichier ${progression.fait + 1} sur ${progression.total} : ${progression.nom}` : ""}
+    </p>
     {progression && (
-      <div role="progressbar" aria-label="Progression" aria-valuemin={0} aria-valuemax={progression.total} aria-valuenow={progression.fait}
+      <div role="progressbar" aria-label="Progression de la conversion" aria-valuemin={0} aria-valuemax={progression.total}
+        aria-valuenow={progression.fait} aria-valuetext={`${progression.fait} fichier${progression.fait > 1 ? "s" : ""} sur ${progression.total}`}
         className="h-1.5 overflow-hidden rounded-full bg-surface-3">
-        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(progression.fait / progression.total) * 100}%` }} />
+        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.max(4, (progression.fait / progression.total) * 100)}%` }} />
       </div>
     )}
     <div className="flex flex-col gap-2">
@@ -596,6 +630,8 @@ const Bilan: React.FC<{
 const Depot: React.FC<{ accept: string; compact: boolean; tailleMax: number; onFichiers: (f: FileList) => void }> = ({ accept, compact, tailleMax, onFichiers }) => {
   const champ = React.useRef<HTMLInputElement>(null);
   const [survol, setSurvol] = React.useState(false);
+  // Sur un écran tactile, on ne glisse pas de fichiers : on les choisit
+  const tactile = React.useMemo(() => window.matchMedia?.("(pointer: coarse)").matches ?? false, []);
   const deposer = (e: React.DragEvent) => {
     e.preventDefault();
     setSurvol(false);
@@ -613,7 +649,8 @@ const Depot: React.FC<{ accept: string; compact: boolean; tailleMax: number; onF
       <span className={`text-accent ${compact ? "" : "rounded-full bg-accent-soft p-3"}`}><IconeDepot /></span>
       <div className={`flex flex-col gap-1 ${compact ? "flex-1" : ""}`}>
         <span className="text-sm font-medium text-ink">
-          {compact ? "Déposez d'autres fichiers ici" : "Glissez vos fichiers ici"}
+          {tactile ? (compact ? "Ajoutez d'autres fichiers" : "Ajoutez vos fichiers")
+            : compact ? "Déposez d'autres fichiers ici" : "Glissez vos fichiers ici"}
         </span>
         {!compact && (
           <span className="text-[13px] text-ink-muted">

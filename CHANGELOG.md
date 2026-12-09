@@ -31,6 +31,11 @@
   cliquables, comptes rendus repliés (« Voir le détail (N remarques) »).
 - « Tout retirer » et la croix d'un fichier se rattrapent : « Annuler » pendant 10 secondes.
 - Sans fichier ni format choisi, la liste des formats invite à choisir au lieu d'afficher le premier.
+- Écran vide : un encart « Comment ça marche » en trois étapes ; sur écran tactile, « Ajoutez vos fichiers » au lieu
+  de « Glissez ».
+- Page À propos à jour : ce que fait ConvertHub (cartes d'expérience, mise au modèle comprises) et une aide.
+- Pendant la conversion : le fichier en cours (« Fichier 3 sur 6 : … ») au-dessus de la barre, annoncé aux lecteurs
+  d'écran.
 
 ## [0.3.0] — 2026-12-07
 
