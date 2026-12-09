@@ -127,13 +127,13 @@ class _Listes:
 class _Styles:
     """Style du document → style du modèle : même nom, sinon le style dont il dérive, sinon recopié du document."""
 
-    def __init__(self, source, cible, listes: _Listes, garder: bool) -> None:
+    def __init__(self, source, cible, listes: _Listes) -> None:
         self.src = {s.get(qn("w:styleId")): s for s in source.styles.element.findall(qn("w:style"))}
         self.tpl_racine = cible.styles.element
         self.tpl_ids = {s.get(qn("w:styleId")) for s in self.tpl_racine.findall(qn("w:style"))}
         self.tpl_noms = {(s.get(qn("w:type")), (_val(s, "w:name") or "").lower()): s.get(qn("w:styleId"))
                          for s in self.tpl_racine.findall(qn("w:style"))}
-        self.listes, self.garder = listes, garder
+        self.listes = listes
         self.ids: dict[str, str | None] = {}
         self.derives: dict[str, str] = {}  # nom du style du document → nom du style du modèle
         self.recopies: list[str] = []
@@ -176,7 +176,7 @@ class _Styles:
         if cle in self.tpl_noms:
             self.ids[style_id] = self.tpl_noms[cle]
             return self.ids[style_id]
-        if self.garder or cle[0] == "table":  # un tableau sans son style perdrait ses bordures
+        if cle[0] == "table":  # un tableau sans son style perdrait ses bordures
             return self._recopier(style_id, el)
         # Le style dont il dérive, s'il existe dans le modèle (« Mon titre » basé sur « Titre 1 » → Titre 1)
         parent = _val(el, "w:basedOn")
@@ -191,25 +191,24 @@ class _Styles:
         return trouve
 
 
-def _nettoyer(element, garder: bool, sect_modele) -> int:
-    """Mise en forme manuelle retirée (si demandé) ; sections intérieures alignées sur le modèle. Rend le nombre de sauts de section."""
-    if not garder:
-        for rpr in element.iter(qn("w:rPr")):
-            for enfant in [e for e in rpr if e.tag in _RPR_RETIRES]:
-                rpr.remove(enfant)
-        for ppr in element.iter(qn("w:pPr")):
-            for enfant in [e for e in ppr if e.tag in _PPR_RETIRES]:
-                ppr.remove(enfant)
-        for tag, retires in (("w:tblPr", ("w:tblBorders", "w:shd")), ("w:tcPr", ("w:tcBorders", "w:shd"))):
-            for pr in element.iter(qn(tag)):
-                for enfant in [e for e in pr if e.tag in {qn(r) for r in retires}]:
-                    pr.remove(enfant)
+def _nettoyer(element, sect_modele) -> int:
+    """Mise en forme manuelle retirée (le modèle décide) ; sections intérieures alignées sur le modèle. Rend le nombre de sauts de section."""
+    for rpr in element.iter(qn("w:rPr")):
+        for enfant in [e for e in rpr if e.tag in _RPR_RETIRES]:
+            rpr.remove(enfant)
+    for ppr in element.iter(qn("w:pPr")):
+        for enfant in [e for e in ppr if e.tag in _PPR_RETIRES]:
+            ppr.remove(enfant)
+    for tag, retires in (("w:tblPr", ("w:tblBorders", "w:shd")), ("w:tcPr", ("w:tcBorders", "w:shd"))):
+        for pr in element.iter(qn(tag)):
+            for enfant in [e for e in pr if e.tag in {qn(r) for r in retires}]:
+                pr.remove(enfant)
     sections = 0
     for sect in list(element.iter(qn("w:sectPr"))):
         sections += 1
         for ref in sect.findall(qn("w:headerReference")) + sect.findall(qn("w:footerReference")):
             sect.remove(ref)  # en-têtes et pieds : ceux du modèle
-        if sect_modele is not None and not garder:
+        if sect_modele is not None:
             for tag in ("w:pgMar",):
                 ancien, modele = sect.find(qn(tag)), sect_modele.find(qn(tag))
                 if ancien is not None and modele is not None:
@@ -392,7 +391,7 @@ def _garder_debut(corps, sect_modele, debut: int) -> tuple[int, int]:
     return (min(debut - 1, total) if gardes else 0), total
 
 
-def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str, garder: bool = False,
+def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
                           debut: int = 1) -> tuple[bytes, list[str], list[str]]:
     source = Document(ouvrir_ooxml(document, "Ce document Word", "wordprocessingml.template.main+xml", "wordprocessingml.document.main+xml"))
     try:
@@ -408,7 +407,7 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str, garde
     pages_gardees, pages_modele = _garder_debut(corps_tpl, sect_modele, debut)
 
     listes = _Listes(source, cible)
-    styles = _Styles(source, cible, listes, garder)
+    styles = _Styles(source, cible, listes)
     relations = _Relations(source.part, cible.part)
     sections = 0
 
@@ -422,7 +421,7 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str, garde
                 else:
                     ref.getparent().remove(ref)
         listes.corriger(el)
-        sections += _nettoyer(el, garder, sect_modele)
+        sections += _nettoyer(el, sect_modele)
 
     notes = _Notes(source.part, cible.part, lambda el: (nettoyer(el), relations.corriger(el)))
     commentaires = 0

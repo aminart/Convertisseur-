@@ -90,9 +90,8 @@ dépend que du document et du modèle.
   ne contient pas ses pages : on suit les marques que Word enregistre là où chaque page commençait au dernier
   affichage, ou à défaut les sauts de page et de section du modèle. Un saut de page est ajouté si besoin pour que le
   document commence sur une nouvelle page.
-- **Mise en forme manuelle** : polices, tailles et couleurs posées à la main sont retirées pour que le modèle décide ;
-  la case « Garder la mise en forme manuelle » les conserve (et reprend les styles absents du modèle tels quels). Le
-  gras, l'italique et le souligné restent toujours.
+- **Mise en forme manuelle** : polices, tailles, couleurs et espacements posés à la main sont retirés : le modèle
+  décide. Le gras, l'italique et le souligné restent.
 
 ### Documents → Markdown
 

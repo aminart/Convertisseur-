@@ -147,7 +147,7 @@ def _au_modele(appliquer: Callable[..., tuple[bytes, list[str], list[str]]]) -> 
             probleme = diagnostic(donnees, ext)
             if probleme:
                 raise ValueError(quoi + (probleme[0].lower() + probleme[1:] if quoi else probleme))
-        sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("garder", False), options.get("debut", 1))
+        sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("debut", 1))
         try:  # aperçu : le texte du résultat
             apercu = convert_to_markdown(sortie, extension, stem)
         except Exception:
@@ -250,8 +250,6 @@ _SEPARATEUR = Option("separateur", "Séparateur", "choix", "point-virgule", (
 ))
 
 _TABLEAUX = frozenset({".csv", ".xlsx", ".json"})
-_GARDER = Option("garder", "Garder la mise en forme manuelle", "case", False,
-                 aide="Sinon, le modèle décide des polices, tailles et couleurs.")
 
 CIBLES: tuple[Cible, ...] = (
     Cible(
@@ -296,7 +294,6 @@ CIBLES: tuple[Cible, ...] = (
                    aide=".dotx, ou un Word déjà à la charte."),
             Option("debut", "Commencer à la page", "nombre", 1,
                    aide="Les pages d'avant (couverture, sommaire…) restent celles du modèle."),
-            _GARDER,
         ),
     ),
     Cible(
@@ -309,7 +306,6 @@ CIBLES: tuple[Cible, ...] = (
                    aide=".potx, ou un PowerPoint déjà à la charte."),
             Option("debut", "Commencer à la diapositive", "nombre", 1,
                    aide="Les diapositives d'avant (couverture, sommaire…) restent celles du modèle."),
-            _GARDER,
         ),
     ),
     Cible(

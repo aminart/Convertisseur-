@@ -96,9 +96,7 @@ def _a_du_contenu(forme) -> bool:
     return forme.shape_type is not None and forme.element.tag != _p("sp")  # image, tableau… dans une zone
 
 
-def _nettoyer_texte(txbody, zone: bool, garder: bool) -> None:
-    if garder:
-        return
+def _nettoyer_texte(txbody, zone: bool) -> None:
     for rpr in [e for e in txbody.iter() if e.tag in (_a("rPr"), _a("endParaRPr"), _a("defRPr"))]:
         for attr in _RPR_ATTRS if zone else ():
             rpr.attrib.pop(attr, None)
@@ -212,7 +210,7 @@ def _placer(element, zone) -> None:
     ext.set("cy", str(nh))
 
 
-def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder: bool = False,
+def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
                          debut: int = 1) -> tuple[bytes, list[str], list[str]]:
     source = Presentation(ouvrir_ooxml(document, "Cette présentation", "presentationml.template.main+xml",
                                        "presentationml.presentation.main+xml"))
@@ -282,7 +280,7 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder
                     copie = copy.deepcopy(p)
                     relations.corriger(copie, diapo.part, nouvelle.part)
                     corps.append(copie)
-                _nettoyer_texte(corps, True, garder)
+                _nettoyer_texte(corps, True)
                 continue
             copie = copy.deepcopy(forme.element)
             relations.corriger(copie, diapo.part, nouvelle.part)
@@ -298,7 +296,7 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str, garder
             else:
                 _echelle(copie, k, dx, dy)
             for corps in copie.iter(_p("txBody")):
-                _nettoyer_texte(corps, bool(genre), garder)
+                _nettoyer_texte(corps, bool(genre))
             _renumeroter(copie, arbre)
             arbre.append(copie)
 

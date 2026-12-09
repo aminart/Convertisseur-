@@ -85,16 +85,14 @@ def test_word_au_modele():
     assert avertissements == ["Styles absents du modèle, remplacés par le plus proche : « Mon encadré » → « Heading 2 »."]
 
 
-def test_word_garder_la_mise_en_forme_et_modele_dotx():
+def test_word_modele_dotx_et_mise_en_forme_du_modele():
     modele = _en_modele(_modele_word(), "wordprocessingml.document.main+xml", "wordprocessingml.template.main+xml")
     with pytest.raises(ValueError):
         Document(io.BytesIO(modele))  # python-docx seul refuse un .dotx
-    sortie, _, avertissements = appliquer_modele_word(_document_word(), modele, "charte.dotx", garder=True)
-    o = Document(io.BytesIO(sortie))
-    rouge = o.paragraphs[1].runs[1]
-    assert rouge.font.name == "Arial" and rouge.font.color.rgb == RGBColor(255, 0, 0)
-    assert o.paragraphs[2].style.name == "Mon encadré"
-    assert avertissements == ["Styles absents du modèle, repris du document : « Mon encadré »."]
+    sortie, _, _ = appliquer_modele_word(_document_word(), modele, "charte.dotx")
+    rouge = Document(io.BytesIO(sortie)).paragraphs[1].runs[1]
+    assert rouge.font.name is None and rouge.font.color.rgb is None  # police et couleur posées à la main : retirées
+    assert rouge.bold  # le gras reste
 
 
 def _modele_avec_couverture(marques: bool) -> bytes:
@@ -210,17 +208,17 @@ def test_ppt_commence_a_la_diapositive_2():
     assert avertissements == ["Le modèle n'a que 2 diapositive(s) : le document commence juste après, diapositive 3."]
 
 
-def test_ppt_modele_potx_et_mise_en_forme_gardee():
+def test_ppt_modele_potx():
     modele = _en_modele(_modele_ppt(), "presentationml.presentation.main+xml", "presentationml.template.main+xml")
-    sortie, _, _ = appliquer_modele_ppt(_document_ppt(), modele, "charte.potx", garder=True)
+    sortie, _, _ = appliquer_modele_ppt(_document_ppt(), modele, "charte.potx")
     run = Presentation(io.BytesIO(sortie)).slides[1].placeholders[1].text_frame.paragraphs[0].runs[0]
-    assert run.font.size == Pt(40) and run.font.name == "Comic Sans MS"
+    assert run.font.size is None and run.font.name is None  # le modèle décide
 
 
 # --- Catalogue et API -----------------------------------------------------------------------------------------
 
 def test_catalogue_et_options():
-    assert PAR_ID["docx-modele"].lire_options({"modele": "ignoré", "garder": True}) == {"debut": 1, "garder": True}
+    assert PAR_ID["docx-modele"].lire_options({"modele": "ignoré"}) == {"debut": 1}
     assert PAR_ID["pptx-modele"].lire_options({"debut": "3"})["debut"] == 3
     for mauvais in (0, -2, "deux", True, 1.5):
         with pytest.raises(ValueError, match="nombre entier"):
