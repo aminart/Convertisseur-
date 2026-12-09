@@ -4,6 +4,8 @@ Toutes les conversions se font sur ce poste, sans IA et sans connexion : le rés
 """
 from __future__ import annotations
 
+import io
+import zipfile
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -90,6 +92,29 @@ def _aucun_texte(extension: str) -> str:
     return "Aucun texte n'a été trouvé dans ce fichier : il est peut-être vide, ou ne contient que des images."
 
 
+# Fichiers Office (des .zip) : au-delà, la décompression saturerait la mémoire (« bombe de décompression »)
+OFFICE = {".docx", ".dotx", ".pptx", ".potx", ".xlsx"}
+DECOMPRESSE_MAX = 1024 * 1024 * 1024  # 1 Go une fois décompressé
+ENTREES_MAX = 20_000
+
+
+def archive_suspecte(contenu: bytes, extension: str) -> str | None:
+    """Un fichier Office qui gonflerait démesurément une fois ouvert : refusé avant d'être lu.
+
+    Les tailles annoncées dans le .zip font foi : la lecture (zipfile) s'arrête à la taille annoncée de chaque entrée."""
+    if extension not in OFFICE or not contenu.startswith(b"PK"):
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenu)) as archive:
+            entrees = archive.infolist()
+    except (zipfile.BadZipFile, ValueError):
+        return None  # pas lisible : l'erreur habituelle viendra à la lecture
+    if len(entrees) > ENTREES_MAX or sum(e.file_size for e in entrees) > DECOMPRESSE_MAX:
+        return ("Ce fichier deviendrait énorme une fois ouvert (plus de 1 Go) : il est peut-être piégé ou abîmé. "
+                "Ouvrez-le dans son logiciel et enregistrez-le de nouveau.")
+    return None
+
+
 def diagnostic(contenu: bytes, extension: str) -> str | None:
     """Pourquoi un fichier ne se lit pas, quand on peut le dire d'après ses premiers octets, avec quoi faire."""
     if not contenu.strip():
@@ -146,7 +171,7 @@ def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Re
 def verifier_modele(content: bytes, extension: str, options: dict[str, Any]) -> tuple[str, bytes]:
     nom_modele, modele = options_modele(options)
     for donnees, ext, quoi in ((content, extension, ""), (modele, "." + nom_modele.rsplit(".", 1)[-1].lower(), "Le modèle : ")):
-        probleme = diagnostic(donnees, ext)
+        probleme = archive_suspecte(donnees, ext) or diagnostic(donnees, ext)
         if probleme:
             raise ValueError(quoi + (probleme[0].lower() + probleme[1:] if quoi else probleme))
     return nom_modele, modele

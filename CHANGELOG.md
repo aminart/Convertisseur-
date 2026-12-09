@@ -2,6 +2,17 @@
 
 ## [Non publié]
 
+### Sécurité
+
+- Un Word, PowerPoint ou Excel piégé de quelques Mo pouvait gonfler à plusieurs Go une fois ouvert (« bombe de
+  décompression ») et saturer la mémoire du poste pendant la mise au modèle : il est maintenant refusé avant d'être lu
+  (plus de 1 Go une fois décompressé), document comme modèle. Même garde pour les pages draw.io compressées (50 Mo).
+- Les parties de Word lues directement par l'app (notes de bas de page) ne développent plus aucune entité XML, quelle
+  que soit la version installée de lxml.
+- La nouvelle route du rangement par sections refuse, comme les autres, les requêtes venues d'un autre site ; un test
+  vérifie désormais que toute route qui modifie est protégée.
+- Interface : mermaid mis à jour (11.17), qui corrige une faille d'injection de script dans certains schémas.
+
 ### Ajouté
 
 - L'app en anglais : bouton FR / EN dans l'en-tête (au départ, la langue du navigateur), choix retenu sur le poste.

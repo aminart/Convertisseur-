@@ -18,7 +18,8 @@ from pydantic import BaseModel, Field
 import securite
 from traduction import langue, titre, traduire
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
-from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour, diagnostic, verifier_modele
+from conversions import (CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, archive_suspecte, cibles_pour,
+                         diagnostic, verifier_modele)
 
 TAILLE_MAX = 200 * 1024 * 1024  # 200 Mo par fichier
 APERCU_MAX = 300_000  # caractères d'aperçu renvoyés à l'interface
@@ -187,6 +188,9 @@ async def convertir(requete: Request, fichier: UploadFile = File(...), cible: st
     contenu = await _lire(fichier)
     if not contenu.strip():
         raise ErreurConversion(diagnostic(contenu, extension) or "Ce fichier est vide.")
+    piege = archive_suspecte(contenu, extension)  # avant toute lecture : la décompression saturerait la mémoire
+    if piege:
+        raise ErreurConversion(piege)
     try:
         resultat = choisie.convertir(contenu, extension, _radical(nom), lues)
     except ConversionError as exc:

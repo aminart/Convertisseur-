@@ -42,6 +42,10 @@ _OBJETS = {RT.CHART: "graphique", RT.DIAGRAM_DATA: "SmartArt", RT.DIAGRAM_LAYOUT
 _CONTENEURS = {qn("w:drawing"), qn("w:object"), qn("w:pict"), f"{{{_MC}}}AlternateContent"}
 
 
+# XML des fichiers déposés : entités ni résolues ni chargées, pas de réseau (contre XXE et « billion laughs »)
+_XML_SUR = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False)
+
+
 class ModeleIllisible(ValueError):
     pass
 
@@ -286,7 +290,7 @@ def _partie_xml(part, reltype):
         liee = part.part_related_by(reltype)
     except KeyError:
         return None
-    return liee, etree.fromstring(liee.blob)
+    return liee, etree.fromstring(liee.blob, _XML_SUR)
 
 
 class _Notes:
