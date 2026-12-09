@@ -35,6 +35,8 @@
   les titres du modèle (niveau d'après « 1. », « 1.2 » ou la taille), les puces et numéros tapés à la main deviennent
   ses listes ; en PowerPoint, un titre écrit dans une simple zone de texte en haut va dans la zone de titre. Ces
   titres servent aussi au rangement par sections.
+- Les corrections du rangement par sections sont retenues pour chaque modèle : la fois suivante, une partie au titre
+  semblable va d'office là où vous l'aviez mise (« Oublier mes corrections » pour revenir à la proposition).
 - Le modèle choisi est retenu sur le poste (dans le navigateur) d'une visite à l'autre ; bouton « Oublier ».
 
 ### Modifié

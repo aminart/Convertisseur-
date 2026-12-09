@@ -6,6 +6,7 @@ import {
 import { Apercu, aUnApercu } from "./Apercus";
 import { IconeAttention, IconeCroix, IconeDepot, IconeErreur, IconeFichier, IconeOk, IconeTelecharger } from "./icones";
 import { t, tn, langueCourante } from "./i18n";
+import { appliquerMemoire, oublierRangements, retenir } from "./memoire";
 import { lireModeles, retenirModele } from "./modeles";
 import { enregistrerReglages, lireReglages } from "./reglages";
 
@@ -54,7 +55,7 @@ interface Entree {
 /** Rangement d'un fichier dans les sections du modèle, pour une conversion et un modèle donnés (la clé). */
 type EtatRangement =
   | { cle: string; etape: "lecture" }
-  | { cle: string; etape: "ok"; donnees: Rangement }
+  | { cle: string; etape: "ok"; donnees: Rangement; retenues: number } // retenues : corrections reprises d'une fois précédente
   | { cle: string; etape: "erreur"; message: string };
 
 type Plan =
@@ -198,6 +199,21 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
     return cibleAutre && e.cibles.includes(cibleAutre.id) ? { type: "convertir", cible: cibleAutre } : { type: "inutilisable" };
   };
 
+  /** Correction du rangement à la main : appliquée et retenue pour ce modèle. */
+  const placer = (cle: string, plan: Plan, rangement: EtatRangement | null, i: number, place: Place) => {
+    if (rangement?.etape !== "ok" || plan.type !== "convertir") return;
+    const modele = modeles[plan.cible.id];
+    if (modele) retenir(modele.name, rangement.donnees, i, place);
+    modifier(cle, { rangement: { ...rangement, donnees: { ...rangement.donnees, plan: rangement.donnees.plan.map((x, j) => (j === i ? place : x)) } } });
+  };
+  /** Oublie les corrections retenues pour le modèle, et redemande le rangement proposé par l'app. */
+  const oublier = (c: Cible) => {
+    const modele = modeles[c.id];
+    if (!modele) return;
+    oublierRangements(modele.name);
+    setEntrees((liste) => liste.map((x) => (x.rangement?.cle === cleRangement(c) ? { ...x, rangement: undefined } : x)));
+  };
+
   // Rangement par sections : lu pour chaque fichier, de nouveau si la conversion ou le modèle change
   React.useEffect(() => {
     for (const e of entrees) {
@@ -208,8 +224,9 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
       const poser = (rangement: EtatRangement) => setEntrees((liste) => liste.map((x) =>
         x.cle === e.cle && (x.rangement?.cle === cle || rangement.etape === "lecture") ? { ...x, rangement } : x));
       poser({ cle, etape: "lecture" });
-      sectionsDe(e.fichier, p.cible.id, modeles[p.cible.id]!)
-        .then((donnees) => poser({ cle, etape: "ok", donnees }))
+      const modele = modeles[p.cible.id]!;
+      sectionsDe(e.fichier, p.cible.id, modele)
+        .then((donnees) => poser({ cle, etape: "ok", ...appliquerMemoire(modele.name, donnees) }))
         .catch((err) => poser({ cle, etape: "erreur", message: err instanceof Error ? err.message : String(err) }));
     }
   });
@@ -428,8 +445,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
                   manqueModele={plan.type === "convertir" && manqueModele(plan.cible)} sansChoix={modele}
                   desactive={enCours} onChoix={(choix) => modifier(entree.cle, { choix })}
                   onRetirer={() => retirer([entree.cle])} rangement={rangement}
-                  onPlace={(i, place) => rangement?.etape === "ok" && modifier(entree.cle, { rangement: { ...rangement,
-                    donnees: { ...rangement.donnees, plan: rangement.donnees.plan.map((x, j) => (j === i ? place : x)) } } })} />
+                  onPlace={(i, place) => placer(entree.cle, plan, rangement, i, place)}
+                  onOublier={() => plan.type === "convertir" && oublier(plan.cible)} />
               ))}
               {!visibles.length && <li className="py-6 text-center text-sm text-ink-muted">{t("Aucun fichier dans « {filtre} ».", { filtre: t(FILTRES.find(([f]) => f === filtreActif)![1]) })}</li>}
             </ul>
@@ -748,8 +765,8 @@ const Depot: React.FC<{ accept: string; compact: boolean; aide: string; onFichie
 const LigneFichier: React.FC<{
   entree: Entree; plan: Plan; perime: boolean; destination: Destination | null; parId: Map<string, Cible>;
   manqueModele: boolean; sansChoix: boolean; desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
-  rangement: EtatRangement | null; onPlace: (partie: number, place: Place) => void;
-}> = ({ entree, plan, perime, destination, parId, manqueModele, sansChoix, desactive, onChoix, onRetirer, rangement, onPlace }) => {
+  rangement: EtatRangement | null; onPlace: (partie: number, place: Place) => void; onOublier: () => void;
+}> = ({ entree, plan, perime, destination, parId, manqueModele, sansChoix, desactive, onChoix, onRetirer, rangement, onPlace, onOublier }) => {
   const { fichier, cibles, etat } = entree;
   const ext = extensionDe(fichier.name);
   const pourQui = destination ? destination.nom : null;
@@ -794,7 +811,7 @@ const LigneFichier: React.FC<{
           <IconeCroix />
         </button>
       </div>
-      {rangement && <RangementFichier rangement={rangement} desactive={desactive} onPlace={onPlace} />}
+      {rangement && <RangementFichier rangement={rangement} desactive={desactive} onPlace={onPlace} onOublier={onOublier} />}
       {etat.etape === "erreur" && !perime && <ErreurFichier message={etat.message} technique={etat.technique} />}
       {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} />}
     </li>
@@ -802,7 +819,9 @@ const LigneFichier: React.FC<{
 };
 
 /** Où va chaque partie du document : proposé d'après les titres, modifiable avant la conversion. */
-const RangementFichier: React.FC<{ rangement: EtatRangement; desactive: boolean; onPlace: (partie: number, place: Place) => void }> = ({ rangement, desactive, onPlace }) => {
+const RangementFichier: React.FC<{
+  rangement: EtatRangement; desactive: boolean; onPlace: (partie: number, place: Place) => void; onOublier: () => void;
+}> = ({ rangement, desactive, onPlace, onOublier }) => {
   const [ouvert, setOuvert] = React.useState(true);
   if (rangement.etape === "lecture") return <p className="m-0 text-[13px] text-ink-muted">{t("Lecture des sections…")}</p>;
   if (rangement.etape === "erreur") return <ErreurFichier message={rangement.message} technique={null} />;
@@ -824,6 +843,15 @@ const RangementFichier: React.FC<{ rangement: EtatRangement; desactive: boolean;
           {ouvert ? t("Masquer le rangement") : t("Vérifier le rangement")}
         </button>
       </div>
+      {rangement.retenues > 0 && (
+        <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] text-ink-muted">
+          {tn(rangement.retenues, "{n} correction reprise de vos fois précédentes avec ce modèle.",
+            "{n} corrections reprises de vos fois précédentes avec ce modèle.")}
+          <button type="button" className="text-accent underline-offset-2 hover:underline" disabled={desactive} onClick={onOublier}>
+            {t("Oublier mes corrections")}
+          </button>
+        </p>
+      )}
       {ouvert && (
         <table className="w-full border-collapse text-left text-[13px]">
           <thead>

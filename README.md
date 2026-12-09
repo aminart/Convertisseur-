@@ -108,6 +108,9 @@ dépend que du document et du modèle.
     suivent leur partie.
   - Avant la conversion, un tableau montre ce rangement par fichier ; on peut le corriger (une section, « Avec la
     partie au-dessus » ou « Laisser de côté »).
+  - Ces corrections sont retenues sur le poste pour chaque modèle (par son nom de fichier, `frontend/src/memoire.ts`) :
+    la fois suivante, une partie au titre semblable va d'office là où on l'avait mise. « Oublier mes corrections »
+    revient à la proposition de l'app.
   - Une partie qui ne va nulle part est laissée de côté. Une section sans partie garde le texte d'exemple du
     modèle. Le compte rendu cite les unes et les autres.
 - **Mise en forme manuelle** : polices, tailles, couleurs et espacements posés à la main sont retirés : le modèle
