@@ -16,9 +16,9 @@
     "Tableaux CSV, Excel et JSON dans tous les sens ; images PNG, JPEG et WebP."
   ],
   "tutorial": [
-    { "title": "Choisissez l'app ou le format", "text": "SpecGen, Mapline, DocAnalyser, AuditErgo, Word et PowerPoint à la charte, ou « Vers un format » pour choisir vous-même le format d'arrivée." },
-    { "title": "Déposez vos fichiers", "text": "Glissez un ou plusieurs fichiers : chacun reçoit la conversion qui lui convient pour cette app, ou reste tel quel s'il y est déjà lisible." },
-    { "title": "Convertissez", "text": "Le compte rendu dit ce qui a été converti et ce qui a été laissé de côté (pour un schéma draw.io, par exemple)." },
-    { "title": "Récupérez les fichiers", "text": "Téléchargez chaque fichier, ou tout d'un coup dans un .zip, puis ouvrez-les dans l'app voulue." }
+    { "title": "Choisissez l'app ou le format", "text": "SpecGen, Mapline, DocAnalyser, AuditErgo, ou « Vers un format »." },
+    { "title": "Déposez vos fichiers", "text": "Chacun reçoit la conversion qui convient pour cette app." },
+    { "title": "Convertissez et téléchargez", "text": "Fichier par fichier ou tout en .zip." },
+    { "title": "Mettre au modèle", "text": "Dans la section du même nom : choisissez vos modèles Word et PowerPoint, puis déposez vos documents." }
   ]
 }

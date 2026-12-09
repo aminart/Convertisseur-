@@ -4,13 +4,13 @@ App de la suite Studio Dock qui met n'importe quel document au format qu'attende
 Mapline, DocAnalyser, AuditErgo… Tout se fait sur le poste, **sans IA ni connexion** : le résultat ne dépend que du
 fichier.
 
-En trois étapes. 1. **Pour une app** (SpecGen, Mapline, DocAnalyser, AuditErgo, ou Word et PowerPoint à la charte) :
+Deux sections. **Convertir**, en trois étapes : 1. **Pour une app** (SpecGen, Mapline, DocAnalyser, AuditErgo) :
 chaque fichier déposé reçoit la conversion qui lui convient, ou reste tel quel s'il y est déjà lisible ; ou bien
 **vers un format**, choisi soi-même. 2. Déposez les fichiers (un lot mélangé se convertit en un clic ; chaque fichier
 peut recevoir une autre conversion). 3. Convertissez. Téléchargez ensuite les fichiers un par un, ou tout ce qu'il faut pour l'app dans un `.zip`. Les
 résultats s'affichent en aperçu (Markdown rendu avec ses schémas Mermaid, Flows et Arborescences dessinés, tableaux),
-et l'app retient vos réglages d'une fois sur l'autre, modèles Word et PowerPoint compris (dans le navigateur de ce
-poste).
+et l'app retient vos réglages d'une fois sur l'autre (dans le navigateur de ce poste). **Mettre au modèle** : choisissez
+vos modèles Word et PowerPoint (retenus eux aussi), déposez les documents, récupérez-les remis dans le modèle.
 
 Pour ajouter une app de destination : une `Destination` dans `backend/conversions/__init__.py` (conversions
 préférées, extensions déjà lisibles telles quelles).
@@ -72,7 +72,8 @@ signalés.
 
 ### Word et PowerPoint mis au modèle
 
-On choisit le modèle une fois, dans les options, et il sert pour tous les fichiers déposés. Sans IA : le résultat ne
+Section « Mettre au modèle » : on choisit les modèles une fois (étape 1), et ils servent pour tous les documents
+déposés. Sans IA : le résultat ne
 dépend que du document et du modèle.
 
 - **Word** (`backend/conversions/modele_word.py`) : le résultat part du modèle (styles, polices, couleurs, marges,
@@ -84,7 +85,7 @@ dépend que du document et du modèle.
   de diapositive) ; ses diapositives d'exemple sont retirées. Chaque diapositive prend la disposition du même nom, sinon
   celle qui a les mêmes zones (titre, sous-titre, contenu, image). Titres et textes vont dans les zones du modèle ;
   images, tableaux, formes libres et notes suivent, à l'échelle sans déformation si la taille change.
-- **À partir de quelle page** : l'option « Le document commence à la page » (« à la diapositive » pour PowerPoint)
+- **À partir de quelle page** : l'option « Commencer à la page » (« à la diapositive » pour PowerPoint)
   garde les premières pages du modèle (couverture, sommaire, mentions…) et place le document après. Un fichier Word
   ne contient pas ses pages : on suit les marques que Word enregistre là où chaque page commençait au dernier
   affichage, ou à défaut les sauts de page et de section du modèle. Un saut de page est ajouté si besoin pour que le

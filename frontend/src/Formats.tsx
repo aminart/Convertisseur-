@@ -33,11 +33,10 @@ const Depuis: React.FC<{ extensions: string[] }> = ({ extensions }) => (
 
 const DRAWIO_SEULEMENT = (ext: string, c: Cible) => [".png", ".svg"].includes(ext) && !["png", "jpeg", "webp"].includes(c.id);
 
-/** Toutes les conversions : par type de fichier de départ, par destination, et par famille. */
+/** Toutes les conversions : par type de fichier de départ, et par famille. */
 export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
   const familles = [...new Set(catalogue.cibles.map((c) => c.famille))];
-  const parId = new Map(catalogue.cibles.map((c) => [c.id, c]));
-  const types = typesDe(catalogue.sources);
+    const types = typesDe(catalogue.sources);
   const [type, setType] = React.useState("");
   const choisi = types.find((t) => t.nom === type) ?? null;
 
@@ -46,7 +45,7 @@ export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
       <div className="nn-page-head">
         <div>
           <h1 className="nn-page-title">Formats</h1>
-          <p className="nn-page-subtitle">Ce que ConvertHub sait faire, et pour quelle app de la suite.</p>
+          <p className="nn-page-subtitle">Ce que ConvertHub sait faire.</p>
         </div>
       </div>
 
@@ -62,50 +61,27 @@ export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
         {choisi && <Possibilites type={choisi} catalogue={catalogue} />}
       </section>
 
-      <section aria-labelledby="titre-apps" className="flex flex-col gap-3">
-        <h2 id="titre-apps" className="m-0 text-[19px] font-bold text-ink">Par destination</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {catalogue.destinations.map((d) => (
-            <div key={d.id} className="nn-card flex flex-col gap-3 p-5">
-              <h3 className="m-0 text-[16px] font-bold text-ink">{d.bouton || d.nom}</h3>
-              <ul className="m-0 flex flex-col gap-2 pl-5 text-sm text-ink-body">
-                {d.preferences.map((id) => parId.get(id)).filter(Boolean).map((c) => (
-                  <li key={c!.id}>
-                    <span className="font-medium text-ink">{c!.libelle}</span>
-                    <span className="text-ink-muted"> depuis <Depuis extensions={c!.sources} /></span>
-                  </li>
-                ))}
-                {d.tel_quel.length > 0 && (
-                  <li><span className="font-medium text-ink">Lus tels quels</span>
-                    <span className="text-ink-muted"> : <Depuis extensions={d.tel_quel} /></span></li>
-                )}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </section>
-
       {familles.map((famille) => (
         <section key={famille} aria-labelledby={`famille-${famille}`} className="flex flex-col gap-3">
           <h2 id={`famille-${famille}`} className="m-0 text-[19px] font-bold text-ink">{famille}</h2>
           <div className="nn-card overflow-x-auto">
             <table className="w-full min-w-[640px] table-fixed border-collapse text-left text-sm">
-              <colgroup><col className="w-[24%]" /><col className="w-[32%]" /><col /></colgroup>
+              <colgroup><col className="w-[28%]" /><col /><col className="w-[24%]" /></colgroup>
               <thead>
                 <tr className="border-b border-line text-[13px] text-ink-muted">
                   <th scope="col" className="px-5 py-3 font-medium">Vers</th>
                   <th scope="col" className="px-5 py-3 font-medium">Depuis</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Résultat</th>
+                  <th scope="col" className="px-5 py-3 font-medium">Pour</th>
                 </tr>
               </thead>
               <tbody>
                 {catalogue.cibles.filter((c) => c.famille === famille).map((c) => (
                   <tr key={c.id} className="border-b border-line align-top last:border-b-0">
-                    <th scope="row" className="px-5 py-3 font-medium text-ink">
+                    <th scope="row" className="px-5 py-3 font-medium text-ink" title={c.description}>
                       {c.libelle} <span className="font-mono text-[12px] font-normal text-ink-subtle">{c.extension}</span>
                     </th>
                     <td className="px-5 py-3 text-ink-body"><Depuis extensions={c.sources} /></td>
-                    <td className="px-5 py-3 text-ink-muted">{c.description}</td>
+                    <td className="px-5 py-3 text-ink-muted">{c.pour.join(", ")}</td>
                   </tr>
                 ))}
               </tbody>
@@ -113,10 +89,7 @@ export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
           </div>
         </section>
       ))}
-      <p className="m-0 text-[13px] text-ink-muted">
-        Les images PNG et SVG ne vont vers Markdown, Mapline, draw.io, Word ou HTML que si elles ont été exportées de draw.io
-        avec « Inclure une copie du schéma ». Survolez une liste de types pour voir les extensions exactes.
-      </p>
+      <p className="m-0 text-[13px] text-ink-muted">PNG et SVG vers Markdown, Mapline, draw.io, Word ou HTML : seulement s'ils contiennent un schéma draw.io.</p>
     </>
   );
 };
@@ -129,25 +102,23 @@ const Possibilites: React.FC<{ type: { nom: string; extensions: string[] }; cata
     <div aria-live="polite" className="flex flex-col gap-3">
       {lisent.length > 0 && (
         <p className="m-0 text-sm text-ink-body">
-          Déjà lisible tel quel par <span className="font-medium text-ink">{lisent.map((d) => d.bouton || d.nom).join(", ")}</span> : rien à convertir.
+          Déjà lisible par <span className="font-medium text-ink">{lisent.map((d) => d.bouton || d.nom).join(", ")}</span>.
         </p>
       )}
       {cibles.length ? (
         <>
-          <p className="m-0 text-sm text-ink-body">Avec un fichier {type.nom}, vous pouvez obtenir :</p>
-          <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+          <p className="m-0 text-sm text-ink-body">Peut devenir :</p>
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
             {cibles.map((c) => (
-              <li key={c.id} className="flex flex-col gap-1 rounded-lg border border-line bg-surface px-4 py-3">
-                <span className="text-sm font-medium text-ink">
-                  {c.libelle} <span className="font-mono text-[12px] font-normal text-ink-subtle">{c.extension}</span>
-                </span>
-                <span className="text-[13px] text-ink-muted">
-                  {c.description}{c.pour.length ? ` Pour ${c.pour.join(", ")}.` : ""}
-                  {type.extensions.some((e) => DRAWIO_SEULEMENT(e, c)) ? " Seulement si l'image contient un schéma draw.io." : ""}
-                </span>
+              <li key={c.id} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" title={c.description}>
+                {c.libelle} <span className="font-mono text-[12px] text-ink-subtle">{c.extension}</span>
+                {type.extensions.some((e) => DRAWIO_SEULEMENT(e, c)) && <span className="text-ink-muted"> *</span>}
               </li>
             ))}
           </ul>
+          {cibles.some((c) => type.extensions.some((e) => DRAWIO_SEULEMENT(e, c))) && (
+            <p className="m-0 text-[13px] text-ink-muted">* si l'image contient un schéma draw.io.</p>
+          )}
         </>
       ) : (
         <p className="m-0 text-sm text-ink-muted">Aucune conversion pour ce type de fichier.</p>

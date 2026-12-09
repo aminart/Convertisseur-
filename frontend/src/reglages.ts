@@ -21,9 +21,12 @@ export function lireReglages(): Partial<Reglages> {
   }
 }
 
-export function enregistrerReglages(reglages: Reglages): void {
+/** Enregistre ces réglages, en gardant les autres (chaque section n'écrit que les siens). */
+export function enregistrerReglages(reglages: Partial<Reglages>): void {
   try {
-    window.localStorage.setItem(CLE, JSON.stringify(reglages));
+    const avant = lireReglages();
+    const options = { ...(avant.options ?? {}), ...(reglages.options ?? {}) };
+    window.localStorage.setItem(CLE, JSON.stringify({ ...avant, ...reglages, options }));
   } catch {
     /* stockage indisponible : les réglages ne seront simplement pas retenus */
   }

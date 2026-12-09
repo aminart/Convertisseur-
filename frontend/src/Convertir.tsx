@@ -9,6 +9,9 @@ import { lireModeles, retenirModele } from "./modeles";
 import { enregistrerReglages, lireReglages } from "./reglages";
 
 /*
+ * Deux sections avec le même déroulé : « Convertir » (toutes les conversions sauf la mise au modèle) et « Mettre au
+ * modèle » (Word et PowerPoint remis dans un modèle choisi d'avance).
+ *
  * 1. On choisit soit l'app de destination (chaque fichier reçoit la conversion qui lui convient pour cette app, ou
  *    reste tel quel s'il y est déjà lisible), soit directement le format d'arrivée.
  * 2. On dépose les fichiers ; chacun peut toujours recevoir une autre conversion, ou aucune.
@@ -16,6 +19,21 @@ import { enregistrerReglages, lireReglages } from "./reglages";
  */
 
 const AUTRE = "autre";
+const MODELES = "Modèles";
+const CHARTE = "charte";
+
+export type Section = "convertir" | "modele";
+
+/** Ce que voit une section : ses conversions, et les apps qui en ont besoin. */
+function vueDe(complet: Catalogue, section: Section): Catalogue {
+  const cibles = complet.cibles.filter((c) => (c.famille === MODELES) === (section === "modele"));
+  const ids = new Set(cibles.map((c) => c.id));
+  const destinations = complet.destinations
+    .filter((d) => (d.id === CHARTE) === (section === "modele"))
+    .map((d) => ({ ...d, preferences: d.preferences.filter((p) => ids.has(p)) }));
+  const sources = section === "modele" ? [...new Set(cibles.flatMap((c) => c.sources))] : complet.sources;
+  return { ...complet, cibles, destinations, sources };
+}
 
 type Etat =
   | { etape: "attente" }
@@ -75,10 +93,13 @@ const signatureDe = (cible: Cible, options: Record<string, Valeurs>, modeles: Re
 };
 const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
 
-export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
+export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = ({ catalogue: complet, section }) => {
+  const modele = section === "modele";
+  const catalogue = React.useMemo(() => vueDe(complet, section), [complet, section]);
+  const px = modele ? "modele-" : ""; // les deux sections restent montées : des id distincts
   const retenus = React.useMemo(lireReglages, []);
   const [entrees, setEntrees] = React.useState<Entree[]>([]);
-  const [destinationId, setDestinationId] = React.useState<string>(() =>
+  const [destinationId, setDestinationId] = React.useState<string>(() => modele ? CHARTE :
     retenus.destination === AUTRE || catalogue.destinations.some((d) => d.id === retenus.destination)
       ? retenus.destination! : catalogue.destinations[0]?.id ?? AUTRE);
   const [derniereApp, setDerniereApp] = React.useState<string | null>(() =>
@@ -110,8 +131,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   const enCours = progression !== null;
 
   React.useEffect(() => {
-    enregistrerReglages({ destination: destinationId, derniereApp: derniereApp ?? "", cibleManuelle, options });
-  }, [destinationId, derniereApp, cibleManuelle, options]);
+    enregistrerReglages(modele ? { options } : { destination: destinationId, derniereApp: derniereApp ?? "", cibleManuelle, options });
+  }, [modele, destinationId, derniereApp, cibleManuelle, options]);
 
   const parId = React.useMemo(() => new Map(catalogue.cibles.map((c) => [c.id, c])), [catalogue]);
   const destination: Destination | null = catalogue.destinations.find((d) => d.id === destinationId) ?? null;
@@ -131,7 +152,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
         continue;
       }
       analyser(e.fichier)
-        .then((cibles) => modifier(e.cle, { cibles }))
+        .then((cibles) => modifier(e.cle, { cibles: cibles.filter((id) => catalogue.cibles.some((c) => c.id === id)) }))
         .catch((err) => modifier(e.cle, { cibles: [], erreurAnalyse: err instanceof Error ? err.message : String(err) }));
     }
   };
@@ -257,27 +278,43 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
   const actions = (
     <Actions libelle={libelleBouton} desactive={!aConvertir.length || enCours || analyseEnCours} onConvertir={lancer}
       progression={progression} archivable={archivable && !enCours} onArchiver={archiver}
-      nomArchive={destination ? `Tout télécharger pour ${destination.nom} (.zip)` : "Tout télécharger (.zip)"} />
+      nomArchive={destination && !modele ? `Tout télécharger pour ${destination.nom} (.zip)` : "Tout télécharger (.zip)"} />
   );
 
   const filtrer = (f: Filtre) => {
     setFiltre(f);
-    document.getElementById("filtre-fichiers")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(`${px}filtre-fichiers`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const viseeCourte = destination ? `Pour ${destination.nom}` : cibleAutre ? `En ${cibleAutre.libelle} (${cibleAutre.extension})` : "Format à choisir";
-  const colonneDroite = true; // options, conversion, ou à vide le mini-guide
+  // Convertir : options, conversion, ou à vide le mini-guide. Mettre au modèle : la conversion, une fois les fichiers là.
+  const colonneDroite = !modele || entrees.length > 0;
+  const champsOptions = (c: Cible) => c.options.map((o) => (
+    o.type === "fichier"
+      ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null} onChange={(f) => changerModele(c.id, f)} />
+      : <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
+  ));
 
   return (
     <>
       <div className="nn-page-head">
         <div>
-          <h1 className="nn-page-title">Convertir des fichiers</h1>
-          <p className="nn-page-subtitle">
-            Pour utiliser n'importe quel document dans les apps de la suite. Tout se fait sur ce poste, sans IA ni connexion.
-          </p>
+          <h1 className="nn-page-title">{modele ? "Mettre au modèle" : "Convertir des fichiers"}</h1>
+          <p className="nn-page-subtitle">{modele ? "Vos Word et PowerPoint dans le modèle de l'entreprise." : "Pour les apps de la suite, ou vers le format de votre choix."}</p>
         </div>
       </div>
 
+      {modele ? (
+        <section aria-labelledby="titre-modeles" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
+          <Etape n={1} id="titre-modeles">Vos modèles</Etape>
+          <div className="grid gap-6 md:grid-cols-2">
+            {catalogue.cibles.map((c) => (
+              <fieldset key={c.id} aria-label={c.libelle} className="m-0 flex min-w-0 flex-col gap-4 rounded-lg border border-line p-4" disabled={enCours}>
+                {champsOptions(c)}
+              </fieldset>
+            ))}
+          </div>
+        </section>
+      ) : (
       <section aria-labelledby="titre-destination" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Etape n={1} id="titre-destination">Pour quoi faire ?</Etape>
@@ -287,7 +324,6 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
         {destination || destinationId !== AUTRE ? (
           <>
             <ChoixDestination destinations={catalogue.destinations} choisie={destinationId} onChoisir={choisirDestination} desactive={enCours} />
-            <p className="m-0 text-[13px] leading-snug text-ink-muted">{destination?.description}</p>
           </>
         ) : (
           <ChoixFormat cibles={analysees.length ? disponibles : catalogue.cibles} choisie={cibleAutre?.id ?? null}
@@ -295,13 +331,14 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             onChoisir={setCibleManuelle} desactive={enCours} />
         )}
       </section>
+      )}
 
       <div className={`grid items-start gap-6 ${colonneDroite ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""} ${entrees.length ? "pb-28 lg:pb-0" : ""}`}>
-        <section aria-labelledby="titre-fichiers" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
+        <section aria-labelledby={`${px}titre-fichiers`} className="nn-card flex flex-col gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Etape n={2} id="titre-fichiers">Vos fichiers</Etape>
-              <span className="nn-chip" title="Choisi à l'étape 1">{viseeCourte}</span>
+              <Etape n={2} id={`${px}titre-fichiers`}>{modele ? "Vos documents" : "Vos fichiers"}</Etape>
+              {!modele && <span className="nn-chip" title="Choisi à l'étape 1">{viseeCourte}</span>}
             </div>
             {entrees.length > 0 && (
               <button type="button" className="text-sm text-accent underline-offset-2 hover:underline disabled:opacity-50"
@@ -310,18 +347,19 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
               </button>
             )}
           </div>
-          <Depot accept={catalogue.sources.join(",")} compact={entrees.length > 0} onFichiers={ajouter} tailleMax={catalogue.taille_max} />
+          <Depot accept={catalogue.sources.join(",")} compact={entrees.length > 0} onFichiers={ajouter}
+            aide={modele ? "Word (.docx) et PowerPoint (.pptx)" : `${Math.round(catalogue.taille_max / 1024 / 1024)} Mo max par fichier`} />
           {anciens.length > 0 && (
             <p role="status" className="m-0 flex gap-2 rounded border border-line bg-surface-2 px-3 py-2.5 text-[13px] text-ink-body">
               <span className="mt-px shrink-0 text-ink-muted"><IconeAttention /></span>
               <span>
-                {pluriel(anciens.length, "résultat vient", "résultats viennent")} de réglages précédents : toujours téléchargeable{anciens.length > 1 ? "s" : ""}, mais pas compris dans le .zip.
-                {anciensARefaire > 0 && ` Le bouton Convertir refait ${anciensARefaire > 1 ? `les ${anciensARefaire} fichiers concernés` : "le fichier concerné"} avec les réglages actuels.`}
+                {pluriel(anciens.length, "résultat date", "résultats datent")} des réglages précédents (hors .zip).
+                {anciensARefaire > 0 && " « Convertir » les refait."}
               </span>
             </p>
           )}
           {longue && (
-            <div className="nn-segmented h-auto max-w-full flex-wrap self-start" role="group" aria-label="Afficher" id="filtre-fichiers">
+            <div className="nn-segmented h-auto max-w-full flex-wrap self-start" role="group" aria-label="Afficher" id={`${px}filtre-fichiers`}>
               {FILTRES.map(([f, libelle]) => (
                 <button key={f} type="button" className="h-7 px-2.5" aria-pressed={filtreActif === f} onClick={() => setFiltre(f)}>
                   {libelle} <span className="text-ink-subtle">{nombre(f)}</span>
@@ -333,7 +371,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {visibles.map(({ entree, plan, perime }) => (
                 <LigneFichier key={entree.cle} entree={entree} plan={plan} perime={perime} destination={destination} parId={parId}
-                  manqueModele={plan.type === "convertir" && manqueModele(plan.cible)} compact={longue}
+                  manqueModele={plan.type === "convertir" && manqueModele(plan.cible)} sansChoix={modele}
                   desactive={enCours} onChoix={(choix) => modifier(entree.cle, { choix })}
                   onRetirer={() => retirer([entree.cle])} />
               ))}
@@ -344,21 +382,17 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
 
         {colonneDroite && (
           <aside aria-label={entrees.length ? "Options et conversion" : "Comment ça marche"} className="flex flex-col gap-4 lg:sticky lg:top-20">
-            {!entrees.length && !ciblesAvecOptions.length && <Guide />}
-            {ciblesAvecOptions.map((c) => (
+            {!entrees.length && !ciblesAvecOptions.length && !modele && <Guide />}
+            {!modele && ciblesAvecOptions.map((c) => (
               <fieldset key={c.id} className="nn-card m-0 flex flex-col gap-4 p-5" disabled={enCours}>
                 <legend className="float-left mb-1 w-full p-0 text-sm font-bold text-ink">Options · {c.libelle}</legend>
-                {c.options.map((o) => (
-                  o.type === "fichier"
-                    ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null} onChange={(f) => changerModele(c.id, f)} />
-                    : <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
-                ))}
+                {champsOptions(c)}
               </fieldset>
             ))}
 
             {entrees.length > 0 && (
-              <section aria-labelledby="titre-convertir" className="nn-card hidden flex-col gap-3 p-5 lg:flex">
-                <Etape n={3} id="titre-convertir">Convertir</Etape>
+              <section aria-labelledby={`${px}titre-convertir`} className="nn-card hidden flex-col gap-3 p-5 lg:flex">
+                <Etape n={3} id={`${px}titre-convertir`}>{modele ? "Mettre au modèle" : "Convertir"}</Etape>
                 <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} />
                 {actions}
               </section>
@@ -396,29 +430,19 @@ const Etape: React.FC<{ n: number; id: string; children: React.ReactNode }> = ({
 );
 
 /** Les étapes, en bref : sur l'écran vide de Convertir et dans « À propos ». */
-export const GUIDE: [string, string][] = [
-  ["Choisissez l'app ou le format", "L'app où vous utiliserez les fichiers (SpecGen, Mapline…), ou « Vers un format » pour choisir vous-même."],
-  ["Ajoutez vos fichiers", "Chacun reçoit la conversion qui convient ; ceux déjà lisibles par l'app restent tels quels."],
-  ["Convertissez et téléchargez", "Un compte rendu dit ce qui a été fait. Téléchargez fichier par fichier ou tout en .zip."],
-];
+export const GUIDE = ["Choisissez l'app ou le format", "Ajoutez vos fichiers", "Convertissez et téléchargez"];
 
 const Guide: React.FC = () => (
   <section aria-labelledby="titre-guide" className="nn-card flex flex-col gap-3 p-5">
     <h2 id="titre-guide" className="m-0 text-sm font-bold text-ink">Comment ça marche</h2>
-    <ol className="m-0 flex list-none flex-col gap-3 p-0">
-      {GUIDE.map(([titre, texte], i) => (
-        <li key={titre} className="flex gap-2.5">
+    <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+      {GUIDE.map((titre, i) => (
+        <li key={titre} className="flex items-center gap-2.5 text-sm text-ink">
           <span aria-hidden="true" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-softer text-[12px] font-bold text-accent">{i + 1}</span>
-          <span className="flex flex-col gap-0.5">
-            <span className="text-sm font-medium text-ink">{titre}</span>
-            <span className="text-[13px] text-ink-muted">{texte}</span>
-          </span>
+          {titre}
         </li>
       ))}
     </ol>
-    <p className="m-0 text-[13px] text-ink-muted">
-      Quel format pour quelle app ? Voyez la page <a className="text-accent underline-offset-2 hover:underline" href="#/formats">Formats</a>.
-    </p>
   </section>
 );
 
@@ -454,10 +478,10 @@ const ChoixMode: React.FC<{ format: boolean; desactive: boolean; onChoisir: (for
 const ChoixDestination: React.FC<{ destinations: Destination[]; choisie: string; desactive: boolean; onChoisir: (id: string) => void }> = ({ destinations, choisie, desactive, onChoisir }) => {
   const props = useFleches(destinations.map((d) => d.id), choisie, onChoisir);
   return (
-    <div role="radiogroup" aria-labelledby="titre-destination" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+    <div role="radiogroup" aria-labelledby="titre-destination" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {destinations.map((d, i) => (
-        <button key={d.id} type="button" disabled={desactive} {...props(d.id, i)}
-          className={`${i === destinations.length - 1 && destinations.length % 2 ? "col-span-2 sm:col-span-1" : ""} rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+        <button key={d.id} type="button" disabled={desactive} title={d.description} {...props(d.id, i)}
+          className={`rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed ${
             d.id === choisie ? "border-accent bg-accent-softer text-ink ring-1 ring-accent" : "border-line bg-surface text-ink-body hover:border-line-strong hover:bg-surface-2"
           }`}>
           {d.bouton || d.nom}
@@ -474,7 +498,7 @@ const ChoixFormat: React.FC<{ cibles: Cible[]; choisie: string | null; compte: (
     <div className="flex flex-col gap-1.5">
       <label htmlFor="format-arrivee" className="text-sm font-medium text-ink">Format d'arrivée</label>
       <select id="format-arrivee" className="nn-input max-w-md" value={choisie ?? ""} disabled={desactive || !cibles.length}
-        onChange={(e) => onChoisir(e.target.value)} aria-describedby={c ? "format-arrivee-aide" : undefined}>
+        onChange={(e) => onChoisir(e.target.value)} title={c?.description}>
         {!cibles.length && <option value="">Aucun format possible pour ces fichiers</option>}
         {cibles.length > 0 && !choisie && <option value="" disabled>Choisissez un format…</option>}
         {familles.map((f) => (
@@ -487,7 +511,6 @@ const ChoixFormat: React.FC<{ cibles: Cible[]; choisie: string | null; compte: (
           </optgroup>
         ))}
       </select>
-      {c && <span id="format-arrivee-aide" className="text-[13px] text-ink-muted">{c.description}{c.pour.length ? ` Utilisé par ${c.pour.join(", ")}.` : ""}</span>}
     </div>
   );
 };
@@ -559,16 +582,12 @@ const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null
         </div>
       ) : (
         <button type="button" className="nn-btn nn-btn-secondary" aria-describedby={`${id}-titre ${id}-aide`} onClick={() => champ.current?.click()}>
-          Choisir le modèle ({option.accepte.join(", ")})
+          Choisir le modèle
         </button>
       )}
       <input ref={champ} id={id} type="file" accept={option.accepte.join(",")} className="hidden" aria-labelledby={`${id}-titre`}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onChange(f); e.target.value = ""; }} />
-      {option.aide && (
-        <span id={`${id}-aide`} className="text-[13px] text-ink-muted">
-          {option.aide} Le modèle choisi est retenu sur ce poste pour la prochaine fois.
-        </span>
-      )}
+      {option.aide && <span id={`${id}-aide`} className="text-[13px] text-ink-muted">{option.aide}</span>}
     </div>
   );
 };
@@ -627,7 +646,7 @@ const Bilan: React.FC<{
 
 /* ---------- Dépôt de fichiers ---------- */
 
-const Depot: React.FC<{ accept: string; compact: boolean; tailleMax: number; onFichiers: (f: FileList) => void }> = ({ accept, compact, tailleMax, onFichiers }) => {
+const Depot: React.FC<{ accept: string; compact: boolean; aide: string; onFichiers: (f: FileList) => void }> = ({ accept, compact, aide, onFichiers }) => {
   const champ = React.useRef<HTMLInputElement>(null);
   const [survol, setSurvol] = React.useState(false);
   // Sur un écran tactile, on ne glisse pas de fichiers : on les choisit
@@ -653,10 +672,7 @@ const Depot: React.FC<{ accept: string; compact: boolean; tailleMax: number; onF
             : compact ? "Déposez d'autres fichiers ici" : "Glissez vos fichiers ici"}
         </span>
         {!compact && (
-          <span className="text-[13px] text-ink-muted">
-            Word, PDF, PowerPoint, Excel, CSV, JSON, HTML, texte, schémas draw.io, projets Mapline, images ·
-            {" "}{Math.round(tailleMax / 1024 / 1024)} Mo max par fichier
-          </span>
+          <span className="text-[13px] text-ink-muted">{aide}</span>
         )}
       </div>
       <button type="button" className="nn-btn nn-btn-secondary" onClick={() => champ.current?.click()}>
@@ -672,8 +688,8 @@ const Depot: React.FC<{ accept: string; compact: boolean; tailleMax: number; onF
 
 const LigneFichier: React.FC<{
   entree: Entree; plan: Plan; perime: boolean; destination: Destination | null; parId: Map<string, Cible>;
-  manqueModele: boolean; compact: boolean; desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
-}> = ({ entree, plan, perime, destination, parId, manqueModele, compact, desactive, onChoix, onRetirer }) => {
+  manqueModele: boolean; sansChoix: boolean; desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
+}> = ({ entree, plan, perime, destination, parId, manqueModele, sansChoix, desactive, onChoix, onRetirer }) => {
   const { fichier, cibles, etat } = entree;
   const ext = extensionDe(fichier.name);
   const pourQui = destination ? destination.nom : null;
@@ -686,7 +702,7 @@ const LigneFichier: React.FC<{
   else if (plan.type === "ignore") statut = <span className="text-ink-subtle">Ne sera pas converti</span>;
   else if (plan.type === "inutilisable") statut = <span className="text-ink-subtle">{pourQui ? `Pas utile pour ${pourQui} : choisissez une conversion` : "Ne se convertit pas dans ce format"}</span>;
   else if (etat.etape === "en-cours") statut = <span className="text-accent">Conversion en {plan.cible.libelle}…</span>;
-  else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">→ {plan.cible.libelle} : choisissez le modèle dans les options</span>;
+  else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">Choisissez d'abord le modèle</span>;
   else if (perime) statut = <span className="nn-chip nn-chip-warning">Réglages modifiés : à refaire</span>;
   else if (etat.etape === "ok") statut = <span className="nn-chip nn-chip-success">Converti en {plan.cible.libelle}</span>;
   else if (etat.etape === "erreur") statut = <span className="nn-chip nn-chip-danger">Échec</span>;
@@ -703,7 +719,7 @@ const LigneFichier: React.FC<{
             <span className="text-ink-subtle">{taille(fichier.size)} · </span>{statut}
           </span>
         </div>
-        {cibles && cibles.length > 0 && (
+        {cibles && cibles.length > 0 && !sansChoix && (
           <select className="nn-input w-auto max-w-[220px] py-1 text-[13px]" value={automatique ? "auto" : entree.choix} disabled={desactive}
             aria-label={`Conversion de ${fichier.name}`} onChange={(e) => onChoix(e.target.value)}>
             <option value="auto">{pourQui ? `Automatique pour ${pourQui}` : "Format choisi à l’étape 1"}</option>
@@ -719,7 +735,7 @@ const LigneFichier: React.FC<{
         </button>
       </div>
       {etat.etape === "erreur" && !perime && <ErreurFichier message={etat.message} technique={etat.technique} />}
-      {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} compact={compact} />}
+      {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} />}
     </li>
   );
 };
@@ -739,11 +755,11 @@ const ErreurFichier: React.FC<{ message: string; technique: string | null }> = (
   </div>
 );
 
-const Sortie: React.FC<{ resultat: Resultat; perime: boolean; compact: boolean }> = ({ resultat, perime, compact }) => {
+const Sortie: React.FC<{ resultat: Resultat; perime: boolean }> = ({ resultat, perime }) => {
   const [ouvert, setOuvert] = React.useState(false);
   const [detail, setDetail] = React.useState(false);
-  // Résultat d'anciens réglages, ou longue liste : seulement le fichier, le compte rendu sur demande
-  const replie = (perime || compact) && !detail;
+  // Le fichier d'abord ; le compte rendu et l'aperçu sur demande
+  const replie = !detail;
   const remarques = resultat.avertissements.length;
   return (
     <div className={`flex flex-col gap-2 border-t border-line pt-3 ${perime ? "opacity-80" : ""}`}>
@@ -762,8 +778,9 @@ const Sortie: React.FC<{ resultat: Resultat; perime: boolean; compact: boolean }
       {replie && (resultat.rapport.length > 0 || resultat.avertissements.length > 0 || aUnApercu(resultat)) && (
         <div>
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => setDetail(true)}>
-            Voir le détail{remarques ? ` (${pluriel(remarques, "remarque", "remarques")})` : ""}
+            Voir le détail
           </button>
+          {remarques > 0 && <span className="nn-chip nn-chip-warning ml-2">{pluriel(remarques, "remarque", "remarques")}</span>}
         </div>
       )}
       {!replie && resultat.rapport.length > 0 && (

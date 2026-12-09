@@ -11,7 +11,6 @@
 - Option « Le document commence à la page » (ou « à la diapositive ») : les premières pages du modèle (couverture,
   sommaire…) sont gardées et le document vient ensuite.
 - Les options d'une conversion peuvent demander un second fichier (le modèle), envoyé avec chaque conversion.
-- Destination « Word et PowerPoint à la charte » : le choix du modèle s'affiche dès qu'on la choisit.
 - Le modèle choisi est retenu sur le poste (dans le navigateur) d'une visite à l'autre ; bouton « Oublier ».
 
 ### Modifié
@@ -24,16 +23,21 @@
 - Le bilan distingue les fichiers « pas utiles pour cette app » et les « formats non pris en charge ».
 - Choix de l'app au clavier : un seul arrêt de tabulation, flèches pour changer.
 - Page Formats : « Que faire de mon fichier ? » (« J'ai un fichier… » → ce qu'on peut en obtenir et pour quelle app),
-  une carte par destination, et des noms de formats lisibles (« Word », « Image PNG ») au lieu des extensions.
+  et des noms de formats lisibles (« Word », « Image PNG ») au lieu des extensions.
 - Messages d'échec plus précis, avec quoi faire : fichier vide, renommé, protégé par mot de passe, ancien format
   Office, PDF scanné sans texte.
 - Au-delà de 5 fichiers : filtre Tous / Échecs / À convertir / Convertis / Non convertis, pastilles du bilan
-  cliquables, comptes rendus repliés (« Voir le détail (N remarques) »).
+  cliquables.
 - « Tout retirer » et la croix d'un fichier se rattrapent : « Annuler » pendant 10 secondes.
 - Sans fichier ni format choisi, la liste des formats invite à choisir au lieu d'afficher le premier.
 - Écran vide : un encart « Comment ça marche » en trois étapes ; sur écran tactile, « Ajoutez vos fichiers » au lieu
   de « Glissez ».
-- Page À propos à jour : ce que fait ConvertHub (cartes d'expérience, mise au modèle comprises) et une aide.
+- Page À propos à jour (cartes d'expérience, mise au modèle).
+- Deux sections : « Convertir » et « Mettre au modèle » (nouvel onglet). La mise au modèle n'est plus une app de
+  destination : on choisit ses modèles Word et PowerPoint en étape 1, puis on dépose les documents.
+- Beaucoup moins de texte : descriptions des apps et des formats en info-bulle, aides des options raccourcies,
+  « Comment ça marche » en trois lignes, compte rendu de chaque fichier replié (« Voir le détail », avec le nombre de
+  remarques), page Formats sans les cartes par destination ni la colonne « Résultat », page À propos réduite.
 - Pendant la conversion : le fichier en cours (« Fichier 3 sur 6 : … ») au-dessus de la barre, annoncé aux lecteurs
   d'écran.
 

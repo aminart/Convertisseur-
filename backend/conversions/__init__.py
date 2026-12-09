@@ -251,8 +251,7 @@ _SEPARATEUR = Option("separateur", "Séparateur", "choix", "point-virgule", (
 
 _TABLEAUX = frozenset({".csv", ".xlsx", ".json"})
 _GARDER = Option("garder", "Garder la mise en forme manuelle", "case", False,
-                 aide="Polices, tailles et couleurs posées à la main dans le document. Sans cette case, le modèle décide ; "
-                      "le gras, l'italique et le souligné restent toujours.")
+                 aide="Sinon, le modèle décide des polices, tailles et couleurs.")
 
 CIBLES: tuple[Cible, ...] = (
     Cible(
@@ -268,11 +267,8 @@ CIBLES: tuple[Cible, ...] = (
             Option("mode", "Chaque page devient", "choix", "auto", (
                 Choix("auto", "selon la page (automatique)"), Choix("flow", "un Flow"), Choix("sitemap", "une Arborescence"), Choix("both", "un Flow et une Arborescence"),
                 Choix("map", "une Carte d'expérience"),
-            ), "Flow : cartes et flèches d'un parcours. Arborescence : écrans rangés par niveau de navigation. "
-               "Carte d'expérience : une ligne par persona, les phases et les étapes en haut, les cartes dans la grille. "
-               "Pour imposer le type d'une page, finissez son nom dans draw.io par [flow], [arbo], [carte] ou [flow+arbo]."),
-            Option("couleurs", "Reprendre les couleurs de draw.io", "case", True,
-                   aide="Fond, bordure et texte des formes, couleur des flèches."),
+            ), "Pour imposer un type, finissez le nom de la page par [flow], [arbo] ou [carte]."),
+            Option("couleurs", "Reprendre les couleurs de draw.io", "case", True),
         ),
     ),
     Cible(
@@ -297,11 +293,9 @@ CIBLES: tuple[Cible, ...] = (
         ("Word",), frozenset({".docx"}), _au_modele(appliquer_modele_word),
         (
             Option("modele", "Modèle Word", "fichier", None, accepte=(".dotx", ".docx"),
-                   aide="Un modèle (.dotx) ou un document Word déjà à la charte (.docx) : son texte n'est pas repris."),
-            Option("debut", "Le document commence à la page", "nombre", 1,
-                   aide="1 : tout le texte du modèle est remplacé. 3 : les pages 1 et 2 du modèle (couverture, sommaire…) "
-                        "sont gardées et le document vient ensuite. Les pages sont celles du modèle tel que Word l'a "
-                        "enregistré, ou à défaut ses sauts de page."),
+                   aide=".dotx, ou un Word déjà à la charte."),
+            Option("debut", "Commencer à la page", "nombre", 1,
+                   aide="Les pages d'avant (couverture, sommaire…) restent celles du modèle."),
             _GARDER,
         ),
     ),
@@ -312,10 +306,9 @@ CIBLES: tuple[Cible, ...] = (
         ("PowerPoint",), frozenset({".pptx"}), _au_modele(appliquer_modele_ppt),
         (
             Option("modele", "Modèle PowerPoint", "fichier", None, accepte=(".potx", ".pptx"),
-                   aide="Un modèle (.potx) ou une présentation déjà à la charte (.pptx) : ses diapositives d'exemple sont retirées."),
-            Option("debut", "Le document commence à la diapositive", "nombre", 1,
-                   aide="1 : toutes les diapositives du modèle sont retirées. 3 : les diapositives 1 et 2 du modèle "
-                        "(couverture, sommaire…) sont gardées et celles du document viennent ensuite."),
+                   aide=".potx, ou un PowerPoint déjà à la charte."),
+            Option("debut", "Commencer à la diapositive", "nombre", 1,
+                   aide="Les diapositives d'avant (couverture, sommaire…) restent celles du modèle."),
             _GARDER,
         ),
     ),
