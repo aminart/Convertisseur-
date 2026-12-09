@@ -79,6 +79,40 @@ class Cible:
         return lues
 
 
+def _aucun_texte(extension: str) -> str:
+    if extension == ".pdf":
+        return ("Ce PDF ne contient pas de texte : c'est sans doute un document scanné (des images de pages). Il faut "
+                "d'abord le passer dans un logiciel de reconnaissance de texte (OCR), par exemple « Reconnaître le "
+                "texte » dans Acrobat.")
+    return "Aucun texte n'a été trouvé dans ce fichier : il est peut-être vide, ou ne contient que des images."
+
+
+def diagnostic(contenu: bytes, extension: str) -> str | None:
+    """Pourquoi un fichier ne se lit pas, quand on peut le dire d'après ses premiers octets, avec quoi faire."""
+    if not contenu.strip():
+        return "Ce fichier est vide : rien à convertir."
+    office = {".docx": ("Word", "Word"), ".dotx": ("Word", "Word"), ".pptx": ("PowerPoint", "PowerPoint"),
+              ".potx": ("PowerPoint", "PowerPoint"), ".xlsx": ("Excel", "Excel")}
+    if extension in office:
+        nom, app = office[extension]
+        if contenu.startswith(b"PK"):
+            return None
+        if contenu.startswith(b"\xd0\xcf\x11\xe0"):  # conteneur OLE : fichier chiffré, ou ancien format .doc/.ppt/.xls
+            return (f"Ce fichier {nom} est protégé par un mot de passe, ou enregistré dans l'ancien format Office "
+                    f"(.doc, .ppt, .xls). Ouvrez-le dans {app}, retirez le mot de passe s'il y en a un, puis "
+                    f"enregistrez-le en {extension}.")
+        if contenu.startswith(b"%PDF"):
+            return f"C'est en fait un PDF renommé en {extension} : renommez-le en .pdf et déposez-le de nouveau."
+        return f"Ce n'est pas un vrai fichier {nom} (il a peut-être été renommé) : ouvrez-le dans {app} et enregistrez-le en {extension}."
+    if extension == ".pdf":
+        if not contenu.lstrip()[:1024].startswith(b"%PDF") and b"%PDF" not in contenu[:1024]:
+            return "Ce n'est pas un vrai PDF (il a peut-être été renommé) : ouvrez-le et enregistrez-le en PDF."
+        if b"/Encrypt" in contenu:
+            return ("Ce PDF est protégé par un mot de passe : ouvrez-le, puis enregistrez-en une copie sans protection "
+                    "(Imprimer → Enregistrer au format PDF).")
+    return None
+
+
 def _markdown_de(content: bytes, extension: str, stem: str) -> str:
     if extension == ".md":
         return decode_text(content)
@@ -88,27 +122,31 @@ def _markdown_de(content: bytes, extension: str, stem: str) -> str:
 def _en_markdown(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
     texte = convert_to_markdown(content, extension, stem)
     if not texte.strip() or texte.strip() == f"# {stem}":
-        raise ValueError("Aucun texte exploitable n'a été trouvé dans ce fichier.")
+        raise ValueError(_aucun_texte(extension))
     return Resultat([(f"{stem}.md", texte.encode("utf-8"))], apercu=texte)
 
 
 def _en_word(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
     texte = _markdown_de(content, extension, stem)
     if not texte.strip():
-        raise ValueError("Aucun texte exploitable n'a été trouvé dans ce fichier.")
+        raise ValueError(_aucun_texte(extension))
     return Resultat([(f"{stem}.docx", markdown_to_docx(texte, stem))])
 
 
 def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
     texte = _markdown_de(content, extension, stem)
     if not texte.strip():
-        raise ValueError("Aucun texte exploitable n'a été trouvé dans ce fichier.")
+        raise ValueError(_aucun_texte(extension))
     return Resultat([(f"{stem}.html", markdown_to_html(texte, stem))])
 
 
 def _au_modele(appliquer: Callable[..., tuple[bytes, list[str], list[str]]]) -> Callable[[bytes, str, str, dict[str, Any]], Resultat]:
     def convertir(content: bytes, extension: str, stem: str, options: dict[str, Any]) -> Resultat:
         nom_modele, modele = options_modele(options)
+        for donnees, ext, quoi in ((content, extension, ""), (modele, "." + nom_modele.rsplit(".", 1)[-1].lower(), "Le modèle : ")):
+            probleme = diagnostic(donnees, ext)
+            if probleme:
+                raise ValueError(quoi + (probleme[0].lower() + probleme[1:] if quoi else probleme))
         sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("garder", False), options.get("debut", 1))
         try:  # aperçu : le texte du résultat
             apercu = convert_to_markdown(sortie, extension, stem)

@@ -62,6 +62,11 @@ function optionsDepart(catalogue: Catalogue, retenues: Record<string, Valeurs> |
   }));
 }
 
+type Filtre = "tous" | "echecs" | "a-faire" | "convertis" | "autres";
+const FILTRES: [Filtre, string][] = [["tous", "Tous"], ["echecs", "Échecs"], ["a-faire", "À convertir"], ["convertis", "Convertis"], ["autres", "Non convertis"]];
+/** Au-delà, la liste se filtre et les comptes rendus sont repliés. */
+const LISTE_LONGUE = 5;
+
 const signatureDe = (cible: Cible, options: Record<string, Valeurs>, modeles: Record<string, File | null>) => {
   const m = modeles[cible.id];
   return `${cible.id}|${JSON.stringify(options[cible.id])}|${m ? `${m.name}:${m.size}:${m.lastModified}` : ""}`;
@@ -96,6 +101,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
     void retenirModele(cible, fichier);
   };
   const manqueModele = (c: Cible) => optionFichier(c) !== null && !modeles[c.id];
+  const [filtre, setFiltre] = React.useState<Filtre>("tous");
+  const [retrait, setRetrait] = React.useState<{ avant: Entree[]; message: string } | null>(null);
   const [progression, setProgression] = React.useState<{ fait: number; total: number } | null>(null);
   const [erreurArchive, setErreurArchive] = React.useState<string | null>(null);
   const enCours = progression !== null;
@@ -155,8 +162,34 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
     const signature = plan.type === "convertir" ? signatureDe(plan.cible, options, modeles) : null;
     const fait = e.etat.etape === "ok" || e.etat.etape === "erreur";
     const perime = fait && (e.etat as { signature: string }).signature !== signature;
-    return { entree: e, plan, signature, perime };
+    const groupe: Filtre = e.etat.etape === "erreur" && !perime ? "echecs"
+      : e.etat.etape === "ok" && !perime ? "convertis"
+      : plan.type === "convertir" || plan.type === "analyse" ? "a-faire" : "autres";
+    return { entree: e, plan, signature, perime, groupe };
   });
+  const longue = entrees.length > LISTE_LONGUE;
+  const filtreActif: Filtre = longue ? filtre : "tous";
+  const visibles = lignes.filter((l) => filtreActif === "tous" || l.groupe === filtreActif);
+  const nombre = (f: Filtre) => (f === "tous" ? lignes.length : lignes.filter((l) => l.groupe === f).length);
+
+  // Retirer des fichiers se rattrape pendant quelques secondes
+  const retirer = (cles: string[] | null) => {
+    const partants = cles ? entrees.filter((e) => cles.includes(e.cle)) : entrees;
+    if (!partants.length) return;
+    setRetrait({ avant: entrees, message: partants.length > 1 ? `${partants.length} fichiers retirés` : `${partants[0].fichier.name} retiré` });
+    setEntrees((liste) => liste.filter((e) => !partants.includes(e)));
+  };
+  const annulerRetrait = () => {
+    if (!retrait) return;
+    const avant = retrait.avant;
+    setEntrees((liste) => [...avant, ...liste.filter((e) => !avant.some((a) => a.cle === e.cle))]);
+    setRetrait(null);
+  };
+  React.useEffect(() => {
+    if (!retrait) return;
+    const minuteur = window.setTimeout(() => setRetrait(null), 10_000);
+    return () => window.clearTimeout(minuteur);
+  }, [retrait]);
 
   // Les conversions sont déterministes : un échec avec les mêmes réglages échouerait de nouveau, on ne le relance pas
   const aConvertir = lignes.filter((l) => l.plan.type === "convertir" && !manqueModele(l.plan.cible)
@@ -226,6 +259,10 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
       nomArchive={destination ? `Tout télécharger pour ${destination.nom} (.zip)` : "Tout télécharger (.zip)"} />
   );
 
+  const filtrer = (f: Filtre) => {
+    setFiltre(f);
+    document.getElementById("filtre-fichiers")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const viseeCourte = destination ? `Pour ${destination.nom}` : cibleAutre ? `En ${cibleAutre.libelle} (${cibleAutre.extension})` : "Format à choisir";
   const colonneDroite = ciblesAvecOptions.length > 0 || entrees.length > 0;
 
@@ -267,7 +304,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             </div>
             {entrees.length > 0 && (
               <button type="button" className="text-sm text-accent underline-offset-2 hover:underline disabled:opacity-50"
-                onClick={() => setEntrees([])} disabled={enCours}>
+                onClick={() => retirer(null)} disabled={enCours}>
                 Tout retirer
               </button>
             )}
@@ -282,14 +319,24 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
               </span>
             </p>
           )}
+          {longue && (
+            <div className="nn-segmented h-auto max-w-full flex-wrap self-start" role="group" aria-label="Afficher" id="filtre-fichiers">
+              {FILTRES.map(([f, libelle]) => (
+                <button key={f} type="button" className="h-7 px-2.5" aria-pressed={filtreActif === f} onClick={() => setFiltre(f)}>
+                  {libelle} <span className="text-ink-subtle">{nombre(f)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {entrees.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
-              {lignes.map(({ entree, plan, perime }) => (
+              {visibles.map(({ entree, plan, perime }) => (
                 <LigneFichier key={entree.cle} entree={entree} plan={plan} perime={perime} destination={destination} parId={parId}
-                  manqueModele={plan.type === "convertir" && manqueModele(plan.cible)}
+                  manqueModele={plan.type === "convertir" && manqueModele(plan.cible)} compact={longue}
                   desactive={enCours} onChoix={(choix) => modifier(entree.cle, { choix })}
-                  onRetirer={() => setEntrees((liste) => liste.filter((e) => e.cle !== entree.cle))} />
+                  onRetirer={() => retirer([entree.cle])} />
               ))}
+              {!visibles.length && <li className="py-6 text-center text-sm text-ink-muted">Aucun fichier dans « {FILTRES.find(([f]) => f === filtreActif)![1]} ».</li>}
             </ul>
           )}
         </section>
@@ -310,7 +357,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
             {entrees.length > 0 && (
               <section aria-labelledby="titre-convertir" className="nn-card hidden flex-col gap-3 p-5 lg:flex">
                 <Etape n={3} id="titre-convertir">Convertir</Etape>
-                <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} />
+                <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} />
                 {actions}
               </section>
             )}
@@ -319,9 +366,16 @@ export const Convertir: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => 
         )}
       </div>
 
+      {retrait && (
+        <div role="status" className={`fixed left-1/2 z-20 flex -translate-x-1/2 items-center gap-4 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink shadow-lg ${entrees.length ? "bottom-36 lg:bottom-6" : "bottom-6"}`}>
+          <span>{retrait.message}</span>
+          <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={annulerRetrait}>Annuler</button>
+        </div>
+      )}
+
       {entrees.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface px-4 py-3 shadow-lg lg:hidden">
-          <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} />
+          <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} />
           {actions}
         </div>
       )}
@@ -358,20 +412,15 @@ function useFleches(valeurs: string[], choisie: string, onChoisir: (v: string) =
   return props;
 }
 
-const ChoixMode: React.FC<{ format: boolean; desactive: boolean; onChoisir: (format: boolean) => void }> = ({ format, desactive, onChoisir }) => {
-  const props = useFleches(["app", "format"], format ? "format" : "app", (v) => onChoisir(v === "format"));
-  return (
-    <div role="radiogroup" aria-label="Choisir par app ou par format" className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5">
-      {[["app", "Pour une app"], ["format", "Vers un format"]].map(([v, libelle], i) => (
-        <button key={v} type="button" disabled={desactive} {...props(v, i)}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
-            (v === "format") === format ? "bg-surface text-ink shadow-sm" : "text-ink-muted hover:text-ink"}`}>
-          {libelle}
-        </button>
-      ))}
-    </div>
-  );
-};
+const ChoixMode: React.FC<{ format: boolean; desactive: boolean; onChoisir: (format: boolean) => void }> = ({ format, desactive, onChoisir }) => (
+  <div className="nn-segmented h-9" role="group" aria-label="Choisir par app ou par format">
+    {([[false, "Pour une app"], [true, "Vers un format"]] as const).map(([v, libelle]) => (
+      <button key={libelle} type="button" className="px-3 text-sm" aria-pressed={v === format} disabled={desactive} onClick={() => onChoisir(v)}>
+        {libelle}
+      </button>
+    ))}
+  </div>
+);
 
 const ChoixDestination: React.FC<{ destinations: Destination[]; choisie: string; desactive: boolean; onChoisir: (id: string) => void }> = ({ destinations, choisie, desactive, onChoisir }) => {
   const props = useFleches(destinations.map((d) => d.id), choisie, onChoisir);
@@ -398,6 +447,7 @@ const ChoixFormat: React.FC<{ cibles: Cible[]; choisie: string | null; compte: (
       <select id="format-arrivee" className="nn-input max-w-md" value={choisie ?? ""} disabled={desactive || !cibles.length}
         onChange={(e) => onChoisir(e.target.value)} aria-describedby={c ? "format-arrivee-aide" : undefined}>
         {!cibles.length && <option value="">Aucun format possible pour ces fichiers</option>}
+        {cibles.length > 0 && !choisie && <option value="" disabled>Choisissez un format…</option>}
         {familles.map((f) => (
           <optgroup key={f} label={f}>
             {cibles.filter((x) => x.famille === f).map((x) => (
@@ -523,16 +573,21 @@ const Actions: React.FC<{
 
 const Bilan: React.FC<{
   convertis: number; echecs: number; prets: number; nonPris: number; inutiles: number; aRefaire: number;
-  destination: Destination | null; cibleAutre: Cible | null;
-}> = ({ convertis, echecs, prets, nonPris, inutiles, aRefaire, destination, cibleAutre }) => {
+  destination: Destination | null; cibleAutre: Cible | null; onFiltre?: (f: Filtre) => void;
+}> = ({ convertis, echecs, prets, nonPris, inutiles, aRefaire, destination, cibleAutre, onFiltre }) => {
+  // Avec une longue liste, chaque pastille affiche les fichiers concernés
+  const pastille = (cle: string, classe: string, texte: string, filtre: Filtre) => onFiltre
+    ? <button key={cle} type="button" className={`nn-chip ${classe} cursor-pointer hover:underline`} onClick={() => onFiltre(filtre)}
+        title="Afficher ces fichiers">{texte}</button>
+    : <span key={cle} className={`nn-chip ${classe}`}>{texte}</span>;
   const morceaux: React.ReactNode[] = [];
-  if (convertis) morceaux.push(<span key="c" className="nn-chip nn-chip-success">{pluriel(convertis, "converti", "convertis")}</span>);
-  if (echecs) morceaux.push(<span key="e" className="nn-chip nn-chip-danger">{pluriel(echecs, "échec", "échecs")}</span>);
-  if (aRefaire) morceaux.push(<span key="r" className="nn-chip nn-chip-warning">{pluriel(aRefaire, "à refaire", "à refaire")}</span>);
-  if (prets) morceaux.push(<span key="p" className="nn-chip">{pluriel(prets, "déjà prêt", "déjà prêts")}{destination ? ` pour ${destination.nom}` : ""}</span>);
-  if (inutiles) morceaux.push(<span key="i" className="nn-chip">{pluriel(inutiles, "fichier", "fichiers")}
-    {destination ? ` pas utile${inutiles > 1 ? "s" : ""} pour ${destination.nom}` : ` qui ne se convertissent pas en ${cibleAutre?.libelle ?? "ce format"}`}</span>);
-  if (nonPris) morceaux.push(<span key="n" className="nn-chip">{pluriel(nonPris, "format non pris en charge", "formats non pris en charge")}</span>);
+  if (convertis) morceaux.push(pastille("c", "nn-chip-success", pluriel(convertis, "converti", "convertis"), "convertis"));
+  if (echecs) morceaux.push(pastille("e", "nn-chip-danger", pluriel(echecs, "échec", "échecs"), "echecs"));
+  if (aRefaire) morceaux.push(pastille("r", "nn-chip-warning", pluriel(aRefaire, "à refaire", "à refaire"), "a-faire"));
+  if (prets) morceaux.push(pastille("p", "", `${pluriel(prets, "déjà prêt", "déjà prêts")}${destination ? ` pour ${destination.nom}` : ""}`, "autres"));
+  if (inutiles) morceaux.push(pastille("i", "", `${pluriel(inutiles, "fichier", "fichiers")}${destination
+    ? ` pas utile${inutiles > 1 ? "s" : ""} pour ${destination.nom}` : ` qui ne se convertissent pas en ${cibleAutre?.libelle ?? "ce format"}`}`, "autres"));
+  if (nonPris) morceaux.push(pastille("n", "", pluriel(nonPris, "format non pris en charge", "formats non pris en charge"), "autres"));
   return morceaux.length ? <p aria-live="polite" className="m-0 flex flex-wrap gap-1.5">{morceaux}</p> : null;
 };
 
@@ -580,8 +635,8 @@ const Depot: React.FC<{ accept: string; compact: boolean; tailleMax: number; onF
 
 const LigneFichier: React.FC<{
   entree: Entree; plan: Plan; perime: boolean; destination: Destination | null; parId: Map<string, Cible>;
-  manqueModele: boolean; desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
-}> = ({ entree, plan, perime, destination, parId, manqueModele, desactive, onChoix, onRetirer }) => {
+  manqueModele: boolean; compact: boolean; desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
+}> = ({ entree, plan, perime, destination, parId, manqueModele, compact, desactive, onChoix, onRetirer }) => {
   const { fichier, cibles, etat } = entree;
   const ext = extensionDe(fichier.name);
   const pourQui = destination ? destination.nom : null;
@@ -627,7 +682,7 @@ const LigneFichier: React.FC<{
         </button>
       </div>
       {etat.etape === "erreur" && !perime && <ErreurFichier message={etat.message} technique={etat.technique} />}
-      {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} />}
+      {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} compact={compact} />}
     </li>
   );
 };
@@ -647,10 +702,12 @@ const ErreurFichier: React.FC<{ message: string; technique: string | null }> = (
   </div>
 );
 
-const Sortie: React.FC<{ resultat: Resultat; perime: boolean }> = ({ resultat, perime }) => {
+const Sortie: React.FC<{ resultat: Resultat; perime: boolean; compact: boolean }> = ({ resultat, perime, compact }) => {
   const [ouvert, setOuvert] = React.useState(false);
   const [detail, setDetail] = React.useState(false);
-  const replie = perime && !detail; // résultat d'anciens réglages : seulement le fichier, le détail sur demande
+  // Résultat d'anciens réglages, ou longue liste : seulement le fichier, le compte rendu sur demande
+  const replie = (perime || compact) && !detail;
+  const remarques = resultat.avertissements.length;
   return (
     <div className={`flex flex-col gap-2 border-t border-line pt-3 ${perime ? "opacity-80" : ""}`}>
       {perime && <span className="text-[12px] font-medium uppercase tracking-wide text-ink-subtle">Résultat précédent</span>}
@@ -668,7 +725,7 @@ const Sortie: React.FC<{ resultat: Resultat; perime: boolean }> = ({ resultat, p
       {replie && (resultat.rapport.length > 0 || resultat.avertissements.length > 0 || aUnApercu(resultat)) && (
         <div>
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => setDetail(true)}>
-            Voir le détail
+            Voir le détail{remarques ? ` (${pluriel(remarques, "remarque", "remarques")})` : ""}
           </button>
         </div>
       )}

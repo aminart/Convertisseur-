@@ -4,6 +4,8 @@ import io
 import json
 import zipfile
 
+import pytest
+
 from test_conversions import DRAWIO, _png
 
 
@@ -62,10 +64,18 @@ def test_avertissements_mapline_en_phrases(client):
     ]
 
 
-def test_fichier_inattendu_message_lisible(client):
-    r = client.post("/api/convertir", files={"fichier": ("a.docx", b"pas un docx")}, data={"cible": "markdown"})
-    assert r.status_code == 422 and r.json()["detail"].startswith("Ce fichier n'a pas pu être lu")
-    assert r.json()["technique"]
+@pytest.mark.parametrize(("nom", "contenu", "debut"), [
+    ("a.docx", b"pas un docx", "Ce n'est pas un vrai fichier Word (il a peut-être été renommé)"),
+    ("a.docx", b"%PDF-1.7 ...", "C'est en fait un PDF renommé en .docx"),
+    ("a.pptx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600, "Ce fichier PowerPoint est protégé par un mot de passe, ou enregistré dans l'ancien format"),
+    ("a.pdf", b"pas un pdf", "Ce n'est pas un vrai PDF"),
+    ("a.pdf", b"%PDF-1.4\n1 0 obj << /Encrypt 2 0 R >> endobj", "Ce PDF est protégé par un mot de passe"),
+    ("a.docx", b"  \n", "Ce fichier est vide"),
+])
+def test_fichier_inattendu_message_lisible(client, nom, contenu, debut):
+    r = client.post("/api/convertir", files={"fichier": (nom, contenu)}, data={"cible": "markdown"})
+    assert r.status_code == 422 and r.json()["detail"].startswith(debut), r.json()["detail"]
+    assert r.json()["technique"] or debut == "Ce fichier est vide"  # le détail technique reste disponible
 
 
 def test_nom_de_fichier_nettoye(client):

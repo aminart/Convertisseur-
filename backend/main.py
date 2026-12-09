@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 import securite
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
-from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour
+from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour, diagnostic
 
 TAILLE_MAX = 200 * 1024 * 1024  # 200 Mo par fichier
 APERCU_MAX = 300_000  # caractères d'aperçu renvoyés à l'interface
@@ -136,14 +136,17 @@ async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), opt
         lues[option_fichier.id] = (nom_modele, await _lire(modele))
 
     contenu = await _lire(fichier)
+    if not contenu.strip():
+        raise ErreurConversion(diagnostic(contenu, extension) or "Ce fichier est vide.")
     try:
         resultat = choisie.convertir(contenu, extension, _radical(nom), lues)
     except ConversionError as exc:
         raise ErreurConversion(str(exc), getattr(exc, "technique", None)) from exc
     except Exception as exc:  # fichier abîmé ou inattendu : message lisible, détail dans le journal (sans le contenu)
         journal.exception("Conversion %s → %s impossible", extension, cible)
-        raise ErreurConversion("Ce fichier n'a pas pu être lu : il est peut-être abîmé, protégé par un mot de passe, "
-                               "ou d'un type inattendu.", f"{type(exc).__name__} : {exc}") from exc
+        message = diagnostic(contenu, extension) or ("Ce fichier n'a pas pu être lu : il est peut-être abîmé. Ouvrez-le "
+                                                     "dans son logiciel et enregistrez-le de nouveau, puis réessayez.")
+        raise ErreurConversion(message, f"{type(exc).__name__} : {exc}") from exc
 
     apercu = resultat.apercu
     return {

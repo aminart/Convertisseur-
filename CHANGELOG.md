@@ -23,6 +23,14 @@
   téléchargeables mais repliés (« Voir le détail »).
 - Le bilan distingue les fichiers « pas utiles pour cette app » et les « formats non pris en charge ».
 - Choix de l'app au clavier : un seul arrêt de tabulation, flèches pour changer.
+- Page Formats : « Que faire de mon fichier ? » (« J'ai un fichier… » → ce qu'on peut en obtenir et pour quelle app),
+  une carte par destination, et des noms de formats lisibles (« Word », « Image PNG ») au lieu des extensions.
+- Messages d'échec plus précis, avec quoi faire : fichier vide, renommé, protégé par mot de passe, ancien format
+  Office, PDF scanné sans texte.
+- Au-delà de 5 fichiers : filtre Tous / Échecs / À convertir / Convertis / Non convertis, pastilles du bilan
+  cliquables, comptes rendus repliés (« Voir le détail (N remarques) »).
+- « Tout retirer » et la croix d'un fichier se rattrapent : « Annuler » pendant 10 secondes.
+- Sans fichier ni format choisi, la liste des formats invite à choisir au lieu d'afficher le premier.
 
 ## [0.3.0] — 2026-12-07
 
