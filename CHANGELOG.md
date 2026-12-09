@@ -31,6 +31,10 @@
   ressemble (titres Word et leur texte d'exemple, sections PowerPoint). Un tableau par fichier montre le rangement
   et permet de le corriger avant la conversion ; une partie sans section est laissée de côté, une section vide garde
   son texte d'exemple.
+- Mise au modèle des documents écrits sans styles : en Word, les lignes courtes en gras ou plus grandes deviennent
+  les titres du modèle (niveau d'après « 1. », « 1.2 » ou la taille), les puces et numéros tapés à la main deviennent
+  ses listes ; en PowerPoint, un titre écrit dans une simple zone de texte en haut va dans la zone de titre. Ces
+  titres servent aussi au rangement par sections.
 - Le modèle choisi est retenu sur le poste (dans le navigateur) d'une visite à l'autre ; bouton « Oublier ».
 
 ### Modifié

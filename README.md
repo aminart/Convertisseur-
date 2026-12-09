@@ -88,6 +88,14 @@ dépend que du document et du modèle.
   de diapositive) ; ses diapositives d'exemple sont retirées. Chaque diapositive prend la disposition du même nom, sinon
   celle qui a les mêmes zones (titre, sous-titre, contenu, image). Titres et textes vont dans les zones du modèle ;
   images, tableaux, formes libres et notes suivent, à l'échelle sans déformation si la taille change.
+- **Documents écrits sans styles** (`backend/conversions/structure_word.py`, `_titre_devine` dans `modele_ppt.py`) :
+  - Word, si le document n'a aucun vrai titre : une ligne courte en gras ou plus grande que le texte devient un titre
+    du modèle (niveau donné par sa numérotation « 1. », « 1.2 », sinon par sa taille). Un document tout en gras est
+    laissé tel quel.
+  - Word : les lignes qui commencent par « - », « • », « – »… deviennent la liste à puces du modèle, et deux lignes
+    ou plus de suite en « 1. », « 2) », « a) » sa liste numérotée (marqueur tapé retiré).
+  - PowerPoint : sans zone de titre remplie, la zone de texte courte du haut de la diapositive, écrite au moins aussi
+    grand que le reste, va dans la zone de titre du modèle.
 - **À partir de quelle page** : l'option « Commencer à la page » (« à la diapositive » pour PowerPoint)
   garde les premières pages du modèle (couverture, sommaire, mentions…) et place le document après. Un fichier Word
   ne contient pas ses pages : on suit les marques que Word enregistre là où chaque page commençait au dernier

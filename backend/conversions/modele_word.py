@@ -25,6 +25,7 @@ from docx.styles import BabelFish
 from lxml import etree
 
 from .sections import Titre, associer, compte_rendu, resoudre, valider
+from .structure_word import Structure, poser_style
 
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -435,14 +436,15 @@ def _texte(el) -> str:
     return "".join(t.text or "" for t in el.iter(qn("w:t"))).strip()
 
 
-def _decouper(elements, styles: dict, avec_debut: bool) -> list[tuple[Titre, Any, list]]:
+def _decouper(elements, styles: dict, avec_debut: bool, structure: Structure | None = None) -> list[tuple[Titre, Any, list]]:
     """Parties (ou sections) délimitées par les titres : (titre, paragraphe de titre, éléments qui suivent).
 
-    avec_debut : ce qui précède le premier titre forme une partie « Début du document » (s'il y a du contenu)."""
+    avec_debut : ce qui précède le premier titre forme une partie « Début du document » (s'il y a du contenu).
+    structure : les titres devinés d'un document sans styles."""
     parties: list[tuple[Titre, Any, list]] = []
     avant: list = []
     for el in elements:
-        niveau = _niveau(el, styles)
+        niveau = _niveau(el, styles) or (structure.niveau(el) if structure else None)
         if niveau and _texte(el):
             parties.append((Titre(_texte(el), niveau), el, []))
         elif parties:
@@ -456,6 +458,11 @@ def _decouper(elements, styles: dict, avec_debut: bool) -> list[tuple[Titre, Any
 
 def _styles(doc) -> dict:
     return {s.get(qn("w:styleId")): s for s in doc.styles.element.findall(qn("w:style"))}
+
+
+def _structure(doc) -> Structure:
+    corps, styles = _corps(doc), _styles(doc)
+    return Structure(corps, doc.styles.element, any(_niveau(e, styles) and _texte(e) for e in corps))
 
 
 def _ouvrir(document: bytes, modele: bytes, nom_modele: str):
@@ -478,7 +485,7 @@ def sections_word(document: bytes, modele: bytes, nom_modele: str) -> tuple[list
     """Sections du modèle, parties du document, et le plan proposé."""
     source, cible = _ouvrir(document, modele, nom_modele)
     sections = [t for t, _, _ in _decouper(_corps(cible), _styles(cible), False)]
-    parties = [t for t, _, _ in _decouper(_corps(source), _styles(source), True)]
+    parties = [t for t, _, _ in _decouper(_corps(source), _styles(source), True, _structure(source))]
     return sections, parties, associer(parties, sections)
 
 
@@ -488,12 +495,15 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
 
     corps_tpl = cible.element.body
     sect_modele = corps_tpl.find(qn("w:sectPr"))
+    structure = _structure(source)
+    titres_tpl = _titres_du_modele(cible)
+    listes_tpl = _listes_du_modele(cible)
     if plan is None:
         pages_gardees, pages_modele = _garder_debut(corps_tpl, sect_modele, debut)
     else:
         pages_gardees, pages_modele, debut = 0, 0, 1
         sections_tpl = _decouper(_corps(cible), _styles(cible), False)
-        parties = _decouper(_corps(source), _styles(source), True)
+        parties = _decouper(_corps(source), _styles(source), True, structure)
         effectif = resoudre(valider(plan, len(parties), len(sections_tpl)))
 
     listes = _Listes(source, cible)
@@ -527,6 +537,7 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
         notes.corriger(copie)
         nettoyer(copie)
         relations.corriger(copie)
+        structure.appliquer(enfant, copie, titres_tpl, listes_tpl)
         nom = etree.QName(enfant).localname
         if nom in compte:
             compte[nom] += 1
@@ -540,7 +551,7 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
             else:
                 corps_tpl.append(copie)
     else:
-        _remplir(sections_tpl, parties, effectif, importer, _titres_du_modele(cible))
+        _remplir(sections_tpl, parties, effectif, importer, titres_tpl)
     notes.enregistrer()
 
     for attr in ("title", "subject", "author", "keywords", "category", "comments"):
@@ -555,6 +566,11 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
     rapport = [f"Document remis dans le modèle « {nom_modele} » : {compte['p']} paragraphe(s), {compte['tbl']} tableau(x), "
                f"{images} image(s). Styles, polices, marges, en-têtes et pieds de page viennent du modèle."]
     avertissements = []
+    if not structure.vide:
+        listes = sum(1 for el in structure.listes if structure.listes[el][0] == "puce" and listes_tpl.get("puce")
+                     or structure.listes[el][0] == "numero" and listes_tpl.get("numero"))
+        rapport.append(f"Document sans styles : {len(structure.titres)} titre(s) et {listes} élément(s) de liste reconnus "
+                       "(gras, taille, puces tapées), mis dans les styles du modèle.")
     if plan is not None:
         r, a = compte_rendu([t for t, _, _ in sections_tpl], [t for t, _, _ in parties], effectif)
         rapport += r
@@ -592,6 +608,17 @@ def _titres_du_modele(cible) -> dict[int, str]:
     return titres
 
 
+def _listes_du_modele(cible) -> dict[str, str]:
+    """« puce » / « numero » → identifiant du style de liste du modèle (List Bullet, List Number), s'il en a."""
+    noms = {"list bullet": "puce", "list number": "numero"}
+    listes = {}
+    for style in cible.styles.element.findall(qn("w:style")):
+        genre = noms.get((_val(style, "w:name") or "").strip().lower())
+        if genre and style.get(qn("w:type")) == "paragraph":
+            listes.setdefault(genre, style.get(qn("w:styleId")))
+    return listes
+
+
 def _remplir(sections_tpl, parties, effectif, importer, titres: dict[int, str]) -> None:
     """Chaque section qui reçoit des parties : son texte d'exemple retiré, les parties à la place, sous son titre."""
     recues: dict[int, list] = {}
@@ -607,15 +634,7 @@ def _remplir(sections_tpl, parties, effectif, importer, titres: dict[int, str]) 
             niveau = min(9, max(1, sections_tpl[section][0].niveau + titre.niveau - porteur))
             style = titres.get(niveau)
             if style:  # sous-partie : un niveau sous le titre de la section du modèle
-                ppr = copie.find(qn("w:pPr"))
-                if ppr is None:
-                    ppr = etree.SubElement(copie, qn("w:pPr"))
-                    copie.remove(ppr)
-                    copie.insert(0, ppr)
-                for ancien in ppr.findall(qn("w:pStyle")) + ppr.findall(qn("w:outlineLvl")):
-                    ppr.remove(ancien)
-                ppr.insert(0, etree.Element(qn("w:pStyle")))
-                ppr[0].set(qn("w:val"), style)
+                poser_style(copie, style)
             copies.append(copie)
         copies.extend(importer(el) for el in elements)
     for section, copies in recues.items():

@@ -241,6 +241,12 @@ MOTIFS: list[tuple[str, Remplacement]] = [
     (rf"Le modèle {_Q} n'est pas un modèle ou une présentation PowerPoint \(\.potx ou \.pptx\)\.",
      lambda m: f"The template {m[1]} isn't a PowerPoint template or presentation (.potx or .pptx)."),
     # Mise au modèle : comptes rendus Word
+    (r"Document sans styles : (\d+) titre\(s\) et (\d+) élément\(s\) de liste reconnus \(gras, taille, puces tapées\), "
+     r"mis dans les styles du modèle\.",
+     lambda m: f"Document without styles: {_n(m[1], 'heading')} and {_n(m[2], 'list item')} recognised (bold, size, typed "
+               "bullets), put into the template's styles."),
+    (r"Titre de (\d+) diapositive\(s\) reconnu \(zone de texte en haut, la plus grande\), mis dans la zone de titre du modèle\.",
+     lambda m: f"Title recognised on {_n(m[1], 'slide')} (text box at the top, the largest), put into the template's title zone."),
     (rf"Document remis dans le modèle {_Q} : (\d+) paragraphe\(s\), (\d+) tableau\(x\), (\d+) image\(s\)\. "
      r"Styles, polices, marges, en-têtes et pieds de page viennent du modèle\.",
      lambda m: f"Document put into the template {m[1]}: {_n(m[2], 'paragraph')}, {_n(m[3], 'table')}, {_n(m[4], 'image')}. "

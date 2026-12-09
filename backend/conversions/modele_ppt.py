@@ -70,13 +70,17 @@ def _zones(formes) -> list[str]:
     return [g for g in (_genre(f) for f in formes if f.is_placeholder) if g]
 
 
-def _choisir_disposition(diapo, dispositions):
-    """Même nom de disposition, sinon celle dont les zones ressemblent le plus à celles de la diapositive."""
+def _choisir_disposition(diapo, dispositions, titre_devine: bool = False):
+    """Même nom de disposition, sinon celle dont les zones ressemblent le plus à celles de la diapositive.
+
+    titre_devine : la diapositive a un titre dans une simple zone de texte, il lui faut une zone de titre."""
     nom = diapo.slide_layout.name.strip().lower()
     for d in dispositions:
-        if d.name.strip().lower() == nom:
+        if d.name.strip().lower() == nom and (not titre_devine or {"titre", "titre-centre"} & set(_zones(d.placeholders))):
             return d
     voulues = [g for g, f in ((_genre(f), f) for f in diapo.placeholders) if g and _a_du_contenu(f)]
+    if titre_devine:
+        voulues.insert(0, "titre")
 
     def score(d) -> tuple[int, int]:
         offertes = _zones(d.placeholders)
@@ -237,11 +241,33 @@ def _sections(pres) -> list[tuple[str, list]]:
             for sec in lst.findall(f"{{{_P14}}}section")]
 
 
-def _titre_diapo(diapo, i: int) -> str:
+def _taille_texte(forme) -> int:
+    return max((int(r.get("sz")) for r in forme.element.iter(_a("rPr")) if (r.get("sz") or "").isdigit()), default=0)
+
+
+def _titre_devine(diapo, hauteur: int):
+    """Sans zone de titre remplie : la zone de texte courte (une ligne, 100 caractères) du haut de la diapositive
+    (premier tiers), écrite au moins aussi grand que tout autre texte, sert de titre. None sinon."""
+    if any(_genre(f) in ("titre", "titre-centre") and f.has_text_frame and f.text_frame.text.strip() for f in diapo.placeholders):
+        return None
+    textes = [f for f in diapo.shapes if not f.is_placeholder and f.element.tag == _p("sp") and f.has_text_frame
+              and f.text_frame.text.strip()]
+    candidats = [f for f in textes if f.top is not None and f.top < hauteur * 0.35 and len(f.text_frame.text.strip()) <= 100
+                 and sum(1 for p in f.text_frame.paragraphs if p.text.strip()) == 1]
+    if not candidats:
+        return None
+    choisi = max(candidats, key=lambda f: (_taille_texte(f), -f.top))
+    if any(_taille_texte(f) > _taille_texte(choisi) for f in textes):
+        return None
+    return choisi
+
+
+def _titre_diapo(diapo, i: int, hauteur: int) -> str:
     for forme in diapo.placeholders:
         if _genre(forme) in ("titre", "titre-centre") and forme.text_frame.text.strip():
             return " ".join(forme.text_frame.text.split())
-    return f"Diapositive {i}"
+    devine = _titre_devine(diapo, hauteur)
+    return " ".join(devine.text_frame.text.split()) if devine is not None else f"Diapositive {i}"
 
 
 def _parties(source) -> tuple[list[tuple[Titre, list]], bool]:
@@ -249,7 +275,7 @@ def _parties(source) -> tuple[list[tuple[Titre, list]], bool]:
     sections = _sections(source)
     if sections:
         return [(Titre(nom, 1), diapos) for nom, diapos in sections], False
-    return [(Titre(_titre_diapo(d, i), 1), [d]) for i, d in enumerate(source.slides, 1)], True
+    return [(Titre(_titre_diapo(d, i, source.slide_height), 1), [d]) for i, d in enumerate(source.slides, 1)], True
 
 
 def sections_ppt(document: bytes, modele: bytes, nom_modele: str) -> tuple[list[Titre], list[Titre], list]:
@@ -300,8 +326,11 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
     hors_zone = 0
     recues: dict[int, list] = {}
 
+    titres_devines = 0
     for diapo, section in a_copier:
-        disposition = _choisir_disposition(diapo, dispositions)
+        devine = _titre_devine(diapo, source.slide_height)
+        devine = devine.element if devine is not None else None
+        disposition = _choisir_disposition(diapo, dispositions, devine is not None)
         utilisees[disposition.name] = utilisees.get(disposition.name, 0) + 1
         nouvelle = cible.slides.add_slide(disposition)
         if diapo._element.get("show") == "0":
@@ -326,6 +355,10 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
             if genre and not _a_du_contenu(forme):
                 continue  # zone vide du document : celle du modèle reste vide (et sera retirée)
             zone = zone_pour(genre) if genre else None
+            if forme.element is devine:  # titre écrit dans une simple zone de texte : dans la zone de titre du modèle
+                zone = zone_pour("titre")
+                genre = "titre" if zone is not None else None
+                titres_devines += zone is not None
             if zone is not None and forme.element.tag == _p("sp") and forme.has_text_frame:
                 remplies.add(zone.placeholder_format.idx)
                 corps = zone.text_frame._txBody
@@ -383,6 +416,9 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
     rapport = [f"{n} diapositive(s) remise(s) dans le modèle « {nom_modele} » : masque, thème, polices et couleurs du modèle."]
     if detail:
         rapport.append(f"Dispositions utilisées : {detail}.")
+    if titres_devines:
+        rapport.append(f"Titre de {titres_devines} diapositive(s) reconnu (zone de texte en haut, la plus grande), "
+                       "mis dans la zone de titre du modèle.")
     avertissements = []
     if gardees:
         rapport.append(f"Diapositive(s) 1 à {gardees} du modèle gardée(s) ; le document commence diapositive {gardees + 1}."
