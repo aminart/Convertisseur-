@@ -90,6 +90,15 @@ dépend que du document et du modèle.
   ne contient pas ses pages : on suit les marques que Word enregistre là où chaque page commençait au dernier
   affichage, ou à défaut les sauts de page et de section du modèle. Un saut de page est ajouté si besoin pour que le
   document commence sur une nouvelle page.
+- **Ranger dans les sections du modèle** (`backend/conversions/sections.py`) : pour un modèle déjà découpé.
+  - En Word, les sections sont les titres du modèle et leur texte d'exemple ; en PowerPoint, ses sections.
+  - Chaque partie du document (un titre et ce qui suit, ou une section PowerPoint, ou une diapositive) va dans la
+    section dont le titre lui ressemble le plus (mêmes mots, sans numéros, accents ni petits mots). Les sous-parties
+    suivent leur partie.
+  - Avant la conversion, un tableau montre ce rangement par fichier ; on peut le corriger (une section, « Avec la
+    partie au-dessus » ou « Laisser de côté »).
+  - Une partie qui ne va nulle part est laissée de côté. Une section sans partie garde le texte d'exemple du
+    modèle. Le compte rendu cite les unes et les autres.
 - **Mise en forme manuelle** : polices, tailles, couleurs et espacements posés à la main sont retirés : le modèle
   décide. Le gras, l'italique et le souligné restent.
 

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 import securite
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
-from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour, diagnostic
+from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour, diagnostic, verifier_modele
 
 TAILLE_MAX = 200 * 1024 * 1024  # 200 Mo par fichier
 APERCU_MAX = 300_000  # caractères d'aperçu renvoyés à l'interface
@@ -66,7 +66,8 @@ def conversions() -> dict[str, object]:
                 "description": c.description, "pour": list(c.pour), "sources": sorted(c.sources),
                 "options": [
                     {"id": o.id, "libelle": o.libelle, "type": o.type, "defaut": o.defaut, "aide": o.aide,
-                     "choix": [{"valeur": ch.valeur, "libelle": ch.libelle} for ch in o.choix], "accepte": list(o.accepte)}
+                     "choix": [{"valeur": ch.valeur, "libelle": ch.libelle} for ch in o.choix], "accepte": list(o.accepte),
+                     "masque_si": o.masque_si or None}
                     for o in c.options
                 ],
             }
@@ -108,25 +109,18 @@ async def analyser(fichier: UploadFile = File(...)) -> dict[str, object]:
     return {"nom": nom, "extension": extension, "cibles": [c.id for c in cibles_pour(extension, contenu)]}
 
 
-@app.post("/api/convertir")
-async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), options: str = Form("{}"),
-                    modele: UploadFile | None = File(None)) -> dict[str, object]:
-    nom = fichier.filename or "document"
-    extension = _extension(nom)
+def _cible(nom: str, extension: str, cible: str):
     choisie = PAR_ID.get(cible)
     if choisie is None:
         raise HTTPException(status_code=404, detail=f"Conversion inconnue : {cible}.")
     if extension not in choisie.sources:
         acceptes = ", ".join(sorted(choisie.sources))
         raise HTTPException(status_code=415, detail=f"{nom} : un fichier {extension or 'sans extension'} ne se convertit pas en {choisie.libelle}. Formats acceptés : {acceptes}.")
-    try:
-        brutes = json.loads(options or "{}")
-        if not isinstance(brutes, dict):
-            raise ValueError
-        lues = choisie.lire_options(brutes)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc) or "Options illisibles.") from exc
+    return choisie
 
+
+async def _modele(choisie, modele: UploadFile | None, lues: dict) -> None:
+    """Le second fichier (modèle), vérifié et rangé dans les options lues."""
     option_fichier = next((o for o in choisie.options if o.type == "fichier"), None)
     if option_fichier is not None and modele is not None and modele.filename:
         nom_modele = PurePath(modele.filename).name
@@ -134,6 +128,48 @@ async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), opt
             raise HTTPException(status_code=415, detail=f"{option_fichier.libelle} : un fichier {_extension(nom_modele) or 'sans extension'} "
                                                         f"ne convient pas. Formats acceptés : {', '.join(option_fichier.accepte)}.")
         lues[option_fichier.id] = (nom_modele, await _lire(modele))
+
+
+@app.post("/api/sections")
+async def sections(fichier: UploadFile = File(...), cible: str = Form(...), modele: UploadFile | None = File(None)) -> dict[str, object]:
+    """Mise au modèle rangée par sections : les sections du modèle, les parties du document et le plan proposé."""
+    nom = fichier.filename or "document"
+    extension = _extension(nom)
+    choisie = _cible(nom, extension, cible)
+    if choisie.sections is None:
+        raise HTTPException(status_code=404, detail=f"{choisie.libelle} ne se range pas par sections.")
+    lues: dict[str, object] = {}
+    await _modele(choisie, modele, lues)
+    contenu = await _lire(fichier)
+    try:
+        nom_modele, donnees = verifier_modele(contenu, extension, lues)
+        sections_modele, parties, plan = choisie.sections(contenu, donnees, nom_modele)
+    except ConversionError as exc:
+        raise ErreurConversion(str(exc)) from exc
+    except Exception as exc:
+        journal.exception("Sections %s impossibles", extension)
+        raise ErreurConversion(diagnostic(contenu, extension) or "Ce fichier n'a pas pu être lu : il est peut-être abîmé.",
+                               f"{type(exc).__name__} : {exc}") from exc
+    return {"sections": [{"titre": t.titre, "niveau": t.niveau} for t in sections_modele],
+            "parties": [{"titre": t.titre, "niveau": t.niveau} for t in parties], "plan": plan}
+
+
+@app.post("/api/convertir")
+async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), options: str = Form("{}"),
+                    modele: UploadFile | None = File(None), plan: str | None = Form(None)) -> dict[str, object]:
+    nom = fichier.filename or "document"
+    extension = _extension(nom)
+    choisie = _cible(nom, extension, cible)
+    try:
+        brutes = json.loads(options or "{}")
+        if not isinstance(brutes, dict):
+            raise ValueError
+        lues = choisie.lire_options(brutes)
+        if plan and lues.get("sections"):  # le rangement vérifié pour ce fichier
+            lues["plan"] = json.loads(plan)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or "Options illisibles.") from exc
+    await _modele(choisie, modele, lues)
 
     contenu = await _lire(fichier)
     if not contenu.strip():

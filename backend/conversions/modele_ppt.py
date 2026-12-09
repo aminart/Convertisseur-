@@ -4,7 +4,9 @@ Le résultat part du modèle : son masque, ses dispositions, son thème (couleur
 Ses diapositives d'exemple sont retirées. Chaque diapositive du document prend la disposition du modèle qui porte le
 même nom, sinon celle qui a les mêmes zones (titre, sous-titre, contenu, image) ; titres et textes vont dans les zones
 du modèle, les images, tableaux et formes libres suivent, à l'échelle de la nouvelle taille. Les notes suivent aussi.
-Sans IA : le résultat ne dépend que des deux fichiers.
+Avec un plan (sections.py), les diapositives vont dans les sections PowerPoint du modèle : dans une section qui en
+reçoit, les diapositives d'exemple sont remplacées (sauf un titre de section en tête) ; les autres sections restent.
+Sans IA : le résultat ne dépend que des deux fichiers (et du plan).
 """
 from __future__ import annotations
 
@@ -20,11 +22,13 @@ from pptx.opc.package import Part
 from pptx.opc.packuri import PackURI
 
 from .modele_word import ModeleIllisible, ouvrir_ooxml
+from .sections import Titre, associer, compte_rendu, resoudre, valider
 
 _A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _RELS = "{%s}" % _R
+_P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 
 
 def _a(tag: str) -> str:
@@ -210,8 +214,7 @@ def _placer(element, zone) -> None:
     ext.set("cy", str(nh))
 
 
-def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
-                         debut: int = 1) -> tuple[bytes, list[str], list[str]]:
+def _ouvrir(document: bytes, modele: bytes, nom_modele: str):
     source = Presentation(ouvrir_ooxml(document, "Cette présentation", "presentationml.template.main+xml",
                                        "presentationml.presentation.main+xml"))
     try:
@@ -221,18 +224,69 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
         if isinstance(exc, ModeleIllisible):
             raise
         raise ModeleIllisible(f"Le modèle « {nom_modele} » n'est pas un modèle ou une présentation PowerPoint (.potx ou .pptx).") from exc
+    return source, cible
 
-    # Diapositives du modèle gardées avant « debut » (couverture…), les autres retirées (et les sections qui les citaient)
+
+def _sections(pres) -> list[tuple[str, list]]:
+    """Sections PowerPoint : (nom, diapositives dans l'ordre)."""
+    lst = next(pres.part._element.iter(f"{{{_P14}}}sectionLst"), None)
+    if lst is None:
+        return []
+    par_id = {sld.get("id"): diapo for sld, diapo in zip(pres.slides._sldIdLst, pres.slides)}
+    return [(sec.get("name") or "Sans nom", [par_id[x.get("id")] for x in sec.iter(f"{{{_P14}}}sldId") if x.get("id") in par_id])
+            for sec in lst.findall(f"{{{_P14}}}section")]
+
+
+def _titre_diapo(diapo, i: int) -> str:
+    for forme in diapo.placeholders:
+        if _genre(forme) in ("titre", "titre-centre") and forme.text_frame.text.strip():
+            return " ".join(forme.text_frame.text.split())
+    return f"Diapositive {i}"
+
+
+def _parties(source) -> tuple[list[tuple[Titre, list]], bool]:
+    """Parties du document : ses sections, sinon chacune de ses diapositives (qui suivent alors celle d'au-dessus)."""
+    sections = _sections(source)
+    if sections:
+        return [(Titre(nom, 1), diapos) for nom, diapos in sections], False
+    return [(Titre(_titre_diapo(d, i), 1), [d]) for i, d in enumerate(source.slides, 1)], True
+
+
+def sections_ppt(document: bytes, modele: bytes, nom_modele: str) -> tuple[list[Titre], list[Titre], list]:
+    """Sections du modèle, parties du document, et le plan proposé."""
+    source, cible = _ouvrir(document, modele, nom_modele)
+    sections = [Titre(nom, 1) for nom, _ in _sections(cible)]
+    parties, par_diapo = _parties(source)
+    return sections, [t for t, _ in parties], associer([t for t, _ in parties], sections, suite_sans_niveau=par_diapo)
+
+
+def _en_tete_de_section(diapo) -> bool:
+    return diapo.slide_layout._element.get("type") == "secHead"
+
+
+def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
+                         debut: int = 1, plan: list | None = None) -> tuple[bytes, list[str], list[str]]:
+    source, cible = _ouvrir(document, modele, nom_modele)
+
     liste = cible.slides._sldIdLst
     total_modele = len(liste)
-    gardees = min(debut - 1, total_modele)
-    exemples = total_modele - gardees
-    for sld in list(liste)[gardees:]:
-        rid = sld.get(f"{_RELS}id")
-        liste.remove(sld)
-        cible.part.drop_rel(rid)
+    if plan is None:
+        # Diapositives du modèle gardées avant « debut » (couverture…), les autres retirées (et les sections qui les citaient)
+        gardees = min(debut - 1, total_modele)
+        exemples = total_modele - gardees
+        for sld in list(liste)[gardees:]:
+            rid = sld.get(f"{_RELS}id")
+            liste.remove(sld)
+            cible.part.drop_rel(rid)
+        a_copier = [(d, None) for d in source.slides]
+    else:
+        gardees, exemples, debut = 0, 0, 1
+        sections_tpl = _sections(cible)
+        parties, _ = _parties(source)
+        effectif = resoudre(valider(plan, len(parties), len(sections_tpl)))
+        a_copier = [(d, section) for (_, diapos), (section, _) in zip(parties, effectif) if section is not None for d in diapos]
     for el in list(cible.part._element.iter()):
-        if etree.QName(el).localname in ("sectionLst", "custShowLst"):
+        if etree.QName(el).localname == "custShowLst" or (plan is None and etree.QName(el).localname == "sectionLst"):
             parent = el.getparent()
             (parent.getparent() if etree.QName(parent).localname == "ext" else parent).remove(
                 parent if etree.QName(parent).localname == "ext" else el)
@@ -244,8 +298,9 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
     relations = _Relations(cible.part.package)
     utilisees: dict[str, int] = {}
     hors_zone = 0
+    recues: dict[int, list] = {}
 
-    for diapo in source.slides:
+    for diapo, section in a_copier:
         disposition = _choisir_disposition(diapo, dispositions)
         utilisees[disposition.name] = utilisees.get(disposition.name, 0) + 1
         nouvelle = cible.slides.add_slide(disposition)
@@ -309,6 +364,11 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
             texte = diapo.notes_slide.notes_text_frame.text if diapo.notes_slide.notes_text_frame is not None else ""
             if texte.strip():
                 nouvelle.notes_slide.notes_text_frame.text = texte
+        if section is not None:
+            recues.setdefault(section, []).append(liste[-1])
+
+    if plan is not None and sections_tpl:
+        exemples = _ranger(cible, liste, sections_tpl, recues)
 
     for attr in ("title", "subject", "author", "keywords", "category", "comments"):
         valeur = getattr(source.core_properties, attr)
@@ -318,7 +378,7 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
     sortie = io.BytesIO()
     cible.save(sortie)
 
-    n = len(source.slides)
+    n = len(a_copier)
     detail = ", ".join(f"« {nom} » ({k})" for nom, k in sorted(utilisees.items(), key=lambda x: -x[1]))
     rapport = [f"{n} diapositive(s) remise(s) dans le modèle « {nom_modele} » : masque, thème, polices et couleurs du modèle."]
     if detail:
@@ -332,10 +392,51 @@ def appliquer_modele_ppt(document: bytes, modele: bytes, nom_modele: str,
                               f"diapositive {total_modele + 1}.")
     if exemples:
         rapport.append(f"{exemples} diapositive(s) d'exemple du modèle retirée(s).")
+    if plan is not None and not sections_tpl:
+        avertissements.append("Le modèle n'a pas de sections PowerPoint : rien n'a été rangé.")
     if hors_zone:
         avertissements.append(f"{hors_zone} élément(s) sans zone correspondante dans la disposition choisie : gardé(s) à leur place.")
-    for quoi, k in sorted(relations.perdus.items()):
-        avertissements.append(f"{k} {quoi}(s) non repris : ils ne se recopient pas d'un fichier à l'autre. Collez-les à la main.")
+    if plan is not None:
+        r, a = compte_rendu([Titre(nom, 1) for nom, _ in sections_tpl], [t for t, _ in parties], effectif)
+        rapport += r
+        avertissements += a
+    for quoi, nombre in sorted(relations.perdus.items()):
+        avertissements.append(f"{nombre} {quoi}(s) non repris : ils ne se recopient pas d'un fichier à l'autre. Collez-les à la main.")
     if k != 1 or dx or dy:
         rapport.append("Le modèle n'a pas la même taille de diapositive : images et formes libres mises à l'échelle, sans déformation.")
     return sortie.getvalue(), rapport, avertissements
+
+
+def _ranger(cible, liste, sections_tpl, recues: dict[int, list]) -> int:
+    """Diapositives nouvelles mises dans leur section ; dans ces sections, les exemples retirés (sauf un titre de
+    section en tête). Rend le nombre de diapositives d'exemple retirées."""
+    par_id = {sld.get("id"): sld for sld in liste}
+    retirees = 0
+    finales: list[list] = []
+    for i, (_, diapos) in enumerate(sections_tpl):
+        slds = [par_id[str(d.slide_id)] for d in diapos]
+        if i in recues:
+            garde = slds[:1] if diapos and _en_tete_de_section(diapos[0]) else []
+            for sld in slds[len(garde):]:
+                rid = sld.get(f"{_RELS}id")
+                liste.remove(sld)
+                cible.part.drop_rel(rid)
+                retirees += 1
+            slds = garde + recues[i]
+        finales.append(slds)
+    dans_une_section = {s.get("id") for slds in finales for s in slds}
+    ordre = [s for s in liste if s.get("id") not in dans_une_section] + [s for slds in finales for s in slds]
+    for sld in list(liste):
+        liste.remove(sld)
+    for sld in ordre:
+        liste.append(sld)
+    lst = next(cible.part._element.iter(f"{{{_P14}}}sectionLst"))
+    for section, slds in zip(lst.findall(f"{{{_P14}}}section"), finales):
+        ids = section.find(f"{{{_P14}}}sldIdLst")
+        if ids is None:
+            ids = etree.SubElement(section, f"{{{_P14}}}sldIdLst")
+        for ancien in list(ids):
+            ids.remove(ancien)
+        for sld in slds:
+            etree.SubElement(ids, f"{{{_P14}}}sldId").set("id", sld.get("id"))
+    return retirees

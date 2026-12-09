@@ -218,7 +218,7 @@ def test_ppt_modele_potx():
 # --- Catalogue et API -----------------------------------------------------------------------------------------
 
 def test_catalogue_et_options():
-    assert PAR_ID["docx-modele"].lire_options({"modele": "ignoré"}) == {"debut": 1}
+    assert PAR_ID["docx-modele"].lire_options({"modele": "ignoré"}) == {"sections": False, "debut": 1}
     assert PAR_ID["pptx-modele"].lire_options({"debut": "3"})["debut"] == 3
     for mauvais in (0, -2, "deux", True, 1.5):
         with pytest.raises(ValueError, match="nombre entier"):

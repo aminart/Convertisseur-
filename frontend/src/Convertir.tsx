@@ -1,7 +1,7 @@
 import React from "react";
 import {
-  Catalogue, Cible, Destination, ErreurApi, FichierConverti, Option, Resultat, Valeur, Valeurs,
-  analyser, convertir, extensionDe, fichierTelQuel, taille, telecharger, telechargerTout,
+  Catalogue, Cible, Destination, ErreurApi, FichierConverti, Option, Place, Rangement, Resultat, Valeur, Valeurs,
+  analyser, convertir, extensionDe, fichierTelQuel, sectionsDe, taille, telecharger, telechargerTout,
 } from "./api";
 import { Apercu, aUnApercu } from "./Apercus";
 import { IconeAttention, IconeCroix, IconeDepot, IconeErreur, IconeFichier, IconeOk, IconeTelecharger } from "./icones";
@@ -48,7 +48,14 @@ interface Entree {
   erreurAnalyse?: string;
   choix: string; // "auto", "ignorer" ou l'identifiant d'une conversion
   etat: Etat;
+  rangement?: EtatRangement; // mise au modèle par sections : où va chaque partie
 }
+
+/** Rangement d'un fichier dans les sections du modèle, pour une conversion et un modèle donnés (la clé). */
+type EtatRangement =
+  | { cle: string; etape: "lecture" }
+  | { cle: string; etape: "ok"; donnees: Rangement }
+  | { cle: string; etape: "erreur"; message: string };
 
 type Plan =
   | { type: "analyse" }
@@ -124,6 +131,11 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
     void retenirModele(cible, fichier);
   };
   const manqueModele = (c: Cible) => optionFichier(c) !== null && !modeles[c.id];
+  const parSections = (c: Cible) => Boolean(options[c.id]?.sections) && !manqueModele(c);
+  const cleRangement = (c: Cible) => {
+    const m = modeles[c.id];
+    return `${c.id}|${m ? `${m.name}:${m.size}:${m.lastModified}` : ""}`;
+  };
   const [filtre, setFiltre] = React.useState<Filtre>("tous");
   const [retrait, setRetrait] = React.useState<{ avant: Entree[]; message: string } | null>(null);
   const [progression, setProgression] = React.useState<Progression | null>(null);
@@ -180,15 +192,35 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
     return cibleAutre && e.cibles.includes(cibleAutre.id) ? { type: "convertir", cible: cibleAutre } : { type: "inutilisable" };
   };
 
+  // Rangement par sections : lu pour chaque fichier, de nouveau si la conversion ou le modèle change
+  React.useEffect(() => {
+    for (const e of entrees) {
+      const p = planDe(e);
+      if (p.type !== "convertir" || !parSections(p.cible) || p.cible.extension === "") continue;
+      const cle = cleRangement(p.cible);
+      if (e.rangement?.cle === cle) continue;
+      const poser = (rangement: EtatRangement) => setEntrees((liste) => liste.map((x) =>
+        x.cle === e.cle && (x.rangement?.cle === cle || rangement.etape === "lecture") ? { ...x, rangement } : x));
+      poser({ cle, etape: "lecture" });
+      sectionsDe(e.fichier, p.cible.id, modeles[p.cible.id]!)
+        .then((donnees) => poser({ cle, etape: "ok", donnees }))
+        .catch((err) => poser({ cle, etape: "erreur", message: err instanceof Error ? err.message : String(err) }));
+    }
+  });
+
   const lignes = entrees.map((e) => {
     const plan = planDe(e);
-    const signature = plan.type === "convertir" ? signatureDe(plan.cible, options, modeles) : null;
+    const rangement = plan.type === "convertir" && parSections(plan.cible) && e.rangement?.cle === cleRangement(plan.cible)
+      ? e.rangement : null;
+    const attendRangement = plan.type === "convertir" && parSections(plan.cible) && rangement?.etape !== "ok";
+    const placeDe = rangement?.etape === "ok" ? rangement.donnees.plan : null;
+    const signature = plan.type === "convertir" ? signatureDe(plan.cible, options, modeles) + (placeDe ? JSON.stringify(placeDe) : "") : null;
     const fait = e.etat.etape === "ok" || e.etat.etape === "erreur";
     const perime = fait && (e.etat as { signature: string }).signature !== signature;
     const groupe: Filtre = e.etat.etape === "erreur" && !perime ? "echecs"
       : e.etat.etape === "ok" && !perime ? "convertis"
       : plan.type === "convertir" || plan.type === "analyse" ? "a-faire" : "autres";
-    return { entree: e, plan, signature, perime, groupe };
+    return { entree: e, plan, signature, perime, groupe, rangement, attendRangement, placeDe };
   });
   const longue = entrees.length > LISTE_LONGUE;
   const filtreActif: Filtre = longue ? filtre : "tous";
@@ -215,7 +247,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   }, [retrait]);
 
   // Les conversions sont déterministes : un échec avec les mêmes réglages échouerait de nouveau, on ne le relance pas
-  const aConvertir = lignes.filter((l) => l.plan.type === "convertir" && !manqueModele(l.plan.cible)
+  const aConvertir = lignes.filter((l) => l.plan.type === "convertir" && !manqueModele(l.plan.cible) && !l.attendRangement
     && (l.entree.etat.etape === "attente" || l.perime));
   const ciblesUtilisees = [...new Map(lignes.flatMap((l) => (l.plan.type === "convertir" ? [[l.plan.cible.id, l.plan.cible]] as const : []))).values()];
   // Sans fichier encore : les conversions de l'app choisie qui demandent un modèle (il se choisit d'avance)
@@ -238,14 +270,15 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   };
 
   const lancer = async () => {
-    const travail = aConvertir.map((l) => ({ cle: l.entree.cle, fichier: l.entree.fichier, cible: (l.plan as { cible: Cible }).cible, signature: l.signature! }));
+    const travail = aConvertir.map((l) => ({ cle: l.entree.cle, fichier: l.entree.fichier, cible: (l.plan as { cible: Cible }).cible,
+      signature: l.signature!, places: l.placeDe }));
     if (!travail.length) return;
     setErreurArchive(null);
     for (const [i, t] of travail.entries()) {
       setProgression({ fait: i, total: travail.length, nom: t.fichier.name });
       modifier(t.cle, { etat: { etape: "en-cours" } });
       try {
-        const resultat = await convertir(t.fichier, t.cible.id, options[t.cible.id], modeles[t.cible.id] ?? null);
+        const resultat = await convertir(t.fichier, t.cible.id, options[t.cible.id], modeles[t.cible.id] ?? null, t.places);
         modifier(t.cle, { etat: { etape: "ok", resultat, signature: t.signature } });
       } catch (err) {
         modifier(t.cle, { etat: { etape: "erreur", signature: t.signature,
@@ -288,7 +321,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const viseeCourte = destination ? `Pour ${destination.nom}` : cibleAutre ? `En ${cibleAutre.libelle} (${cibleAutre.extension})` : "Format à choisir";
   // Convertir : options, conversion, ou à vide le mini-guide. Mettre au modèle : la conversion, une fois les fichiers là.
   const colonneDroite = !modele || entrees.length > 0;
-  const champsOptions = (c: Cible) => c.options.map((o) => (
+  const champsOptions = (c: Cible) => c.options.filter((o) => !(o.masque_si && options[c.id]?.[o.masque_si])).map((o) => (
     o.type === "fichier"
       ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null} onChange={(f) => changerModele(c.id, f)} />
       : <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
@@ -369,11 +402,13 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
           )}
           {entrees.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
-              {visibles.map(({ entree, plan, perime }) => (
+              {visibles.map(({ entree, plan, perime, rangement }) => (
                 <LigneFichier key={entree.cle} entree={entree} plan={plan} perime={perime} destination={destination} parId={parId}
                   manqueModele={plan.type === "convertir" && manqueModele(plan.cible)} sansChoix={modele}
                   desactive={enCours} onChoix={(choix) => modifier(entree.cle, { choix })}
-                  onRetirer={() => retirer([entree.cle])} />
+                  onRetirer={() => retirer([entree.cle])} rangement={rangement}
+                  onPlace={(i, place) => rangement?.etape === "ok" && modifier(entree.cle, { rangement: { ...rangement,
+                    donnees: { ...rangement.donnees, plan: rangement.donnees.plan.map((x, j) => (j === i ? place : x)) } } })} />
               ))}
               {!visibles.length && <li className="py-6 text-center text-sm text-ink-muted">Aucun fichier dans « {FILTRES.find(([f]) => f === filtreActif)![1]} ».</li>}
             </ul>
@@ -689,7 +724,8 @@ const Depot: React.FC<{ accept: string; compact: boolean; aide: string; onFichie
 const LigneFichier: React.FC<{
   entree: Entree; plan: Plan; perime: boolean; destination: Destination | null; parId: Map<string, Cible>;
   manqueModele: boolean; sansChoix: boolean; desactive: boolean; onChoix: (choix: string) => void; onRetirer: () => void;
-}> = ({ entree, plan, perime, destination, parId, manqueModele, sansChoix, desactive, onChoix, onRetirer }) => {
+  rangement: EtatRangement | null; onPlace: (partie: number, place: Place) => void;
+}> = ({ entree, plan, perime, destination, parId, manqueModele, sansChoix, desactive, onChoix, onRetirer, rangement, onPlace }) => {
   const { fichier, cibles, etat } = entree;
   const ext = extensionDe(fichier.name);
   const pourQui = destination ? destination.nom : null;
@@ -734,9 +770,66 @@ const LigneFichier: React.FC<{
           <IconeCroix />
         </button>
       </div>
+      {rangement && <RangementFichier rangement={rangement} desactive={desactive} onPlace={onPlace} />}
       {etat.etape === "erreur" && !perime && <ErreurFichier message={etat.message} technique={etat.technique} />}
       {etat.etape === "ok" && <Sortie resultat={etat.resultat} perime={perime} />}
     </li>
+  );
+};
+
+/** Où va chaque partie du document : proposé d'après les titres, modifiable avant la conversion. */
+const RangementFichier: React.FC<{ rangement: EtatRangement; desactive: boolean; onPlace: (partie: number, place: Place) => void }> = ({ rangement, desactive, onPlace }) => {
+  const [ouvert, setOuvert] = React.useState(true);
+  if (rangement.etape === "lecture") return <p className="m-0 text-[13px] text-ink-muted">Lecture des sections…</p>;
+  if (rangement.etape === "erreur") return <ErreurFichier message={rangement.message} technique={null} />;
+  const { sections, parties, plan } = rangement.donnees;
+  if (!sections.length) {
+    return <p className="m-0 text-[13px] text-warning-text">Le modèle n'a pas de sections (titres ou sections PowerPoint) : rien ne sera rangé.</p>;
+  }
+  // Section effective de chaque partie (« avec la partie au-dessus » prend celle d'avant)
+  const effectives: (number | null)[] = [];
+  plan.forEach((p) => effectives.push(p === "suite" ? (effectives[effectives.length - 1] ?? null) : p));
+  const rangees = effectives.filter((x) => x !== null).length;
+  const valeur = (p: Place) => (p === null ? "ignorer" : String(p));
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-3">
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
+        <span className="text-ink-body">{pluriel(rangees, "partie rangée", "parties rangées")} sur {parties.length}</span>
+        {rangees < parties.length && <span className="nn-chip nn-chip-warning">{pluriel(parties.length - rangees, "laissée de côté", "laissées de côté")}</span>}
+        <button type="button" className="text-accent underline-offset-2 hover:underline" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
+          {ouvert ? "Masquer le rangement" : "Vérifier le rangement"}
+        </button>
+      </div>
+      {ouvert && (
+        <table className="w-full border-collapse text-left text-[13px]">
+          <thead>
+            <tr className="text-ink-muted">
+              <th scope="col" className="py-1 pr-3 font-medium">Partie du document</th>
+              <th scope="col" className="py-1 font-medium">Va dans</th>
+            </tr>
+          </thead>
+          <tbody>
+            {parties.map((partie, i) => (
+              <tr key={i} className="border-t border-line align-middle">
+                <th scope="row" className={`py-1.5 pr-3 font-normal ${effectives[i] === null ? "text-ink-subtle line-through" : "text-ink"}`}
+                  style={{ paddingLeft: `${(Math.min(partie.niveau, 4) - 1) * 16}px` }}>
+                  {partie.titre}
+                </th>
+                <td className="py-1.5">
+                  <select className="nn-input w-full max-w-[260px] py-1 text-[13px]" value={valeur(plan[i])} disabled={desactive}
+                    aria-label={`Section pour « ${partie.titre} »`}
+                    onChange={(e) => onPlace(i, e.target.value === "ignorer" ? null : e.target.value === "suite" ? "suite" : Number(e.target.value))}>
+                    {sections.map((s, j) => <option key={j} value={j}>{"\u00a0".repeat((Math.min(s.niveau, 4) - 1) * 2)}{s.titre}</option>)}
+                    <option value="suite" disabled={i === 0}>Avec la partie au-dessus</option>
+                    <option value="ignorer">Laisser de côté</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   );
 };
 

@@ -4,12 +4,15 @@ Le résultat part du modèle : ses styles, polices, couleurs, marges, en-têtes 
 d'exemple) est remplacé par celui du document. Chaque paragraphe garde son rôle : un style que le modèle connaît (même
 nom, comme « Titre 1 ») prend l'apparence du modèle ; un style propre au document prend celle du style du modèle dont il
 dérive (ou est repris tel quel si l'on garde la mise en forme). Les images, liens, listes, tableaux et notes suivent.
-Sans IA : le résultat ne dépend que des deux fichiers.
+Avec un plan (sections.py), le corps du modèle est gardé : chaque partie du document va sous le titre de sa section,
+à la place du texte d'exemple ; les sections sans partie gardent leur exemple.
+Sans IA : le résultat ne dépend que des deux fichiers (et du plan).
 """
 from __future__ import annotations
 
 import copy
 import io
+import re
 import zipfile
 from typing import Any
 
@@ -20,6 +23,8 @@ from docx.opc.part import Part
 from docx.oxml.ns import qn
 from docx.styles import BabelFish
 from lxml import etree
+
+from .sections import Titre, associer, compte_rendu, resoudre, valider
 
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -391,8 +396,65 @@ def _garder_debut(corps, sect_modele, debut: int) -> tuple[int, int]:
     return (min(debut - 1, total) if gardes else 0), total
 
 
-def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
-                          debut: int = 1) -> tuple[bytes, list[str], list[str]]:
+_NOM_TITRE = re.compile(r"^(?:heading|titre)\s*([1-9])$")
+
+
+def _niveau(el, styles: dict) -> int | None:
+    """Niveau de titre d'un paragraphe (1 à 9), par son style (« Titre 2 », niveau hiérarchique) ; None sinon."""
+    if el.tag != qn("w:p"):
+        return None
+    ppr = el.find(qn("w:pPr"))
+    style = None
+    if ppr is not None:
+        niveau = _val(ppr, "w:outlineLvl")
+        if niveau is not None and niveau.isdigit():
+            return int(niveau) + 1 if int(niveau) < 9 else None
+        style = _val(ppr, "w:pStyle")
+    vus = set()
+    while style and style not in vus:
+        vus.add(style)
+        definition = styles.get(style)
+        if definition is None:
+            break
+        nom = _NOM_TITRE.match((_val(definition, "w:name") or "").strip().lower())
+        if nom:
+            return int(nom.group(1))
+        ppr_style = definition.find(qn("w:pPr"))
+        niveau = _val(ppr_style, "w:outlineLvl") if ppr_style is not None else None
+        if niveau is not None and niveau.isdigit():
+            return int(niveau) + 1 if int(niveau) < 9 else None
+        style = _val(definition, "w:basedOn")
+    return None
+
+
+def _texte(el) -> str:
+    return "".join(t.text or "" for t in el.iter(qn("w:t"))).strip()
+
+
+def _decouper(elements, styles: dict, avec_debut: bool) -> list[tuple[Titre, Any, list]]:
+    """Parties (ou sections) délimitées par les titres : (titre, paragraphe de titre, éléments qui suivent).
+
+    avec_debut : ce qui précède le premier titre forme une partie « Début du document » (s'il y a du contenu)."""
+    parties: list[tuple[Titre, Any, list]] = []
+    avant: list = []
+    for el in elements:
+        niveau = _niveau(el, styles)
+        if niveau and _texte(el):
+            parties.append((Titre(_texte(el), niveau), el, []))
+        elif parties:
+            parties[-1][2].append(el)
+        else:
+            avant.append(el)
+    if avec_debut and any(_texte(e) or e.tag == qn("w:tbl") or next(e.iter(qn("w:drawing")), None) is not None for e in avant):
+        parties.insert(0, (Titre("Début du document", 1), None, avant))
+    return parties
+
+
+def _styles(doc) -> dict:
+    return {s.get(qn("w:styleId")): s for s in doc.styles.element.findall(qn("w:style"))}
+
+
+def _ouvrir(document: bytes, modele: bytes, nom_modele: str):
     source = Document(ouvrir_ooxml(document, "Ce document Word", "wordprocessingml.template.main+xml", "wordprocessingml.document.main+xml"))
     try:
         cible = Document(ouvrir_ooxml(modele, f"Le modèle « {nom_modele} »", "wordprocessingml.template.main+xml",
@@ -401,10 +463,34 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
         if isinstance(exc, ModeleIllisible):
             raise
         raise ModeleIllisible(f"Le modèle « {nom_modele} » n'est pas un modèle ou un document Word (.dotx ou .docx).") from exc
+    return source, cible
+
+
+def _corps(doc) -> list:
+    return [e for e in doc.element.body if e.tag != qn("w:sectPr")]
+
+
+def sections_word(document: bytes, modele: bytes, nom_modele: str) -> tuple[list[Titre], list[Titre], list]:
+    """Sections du modèle, parties du document, et le plan proposé."""
+    source, cible = _ouvrir(document, modele, nom_modele)
+    sections = [t for t, _, _ in _decouper(_corps(cible), _styles(cible), False)]
+    parties = [t for t, _, _ in _decouper(_corps(source), _styles(source), True)]
+    return sections, parties, associer(parties, sections)
+
+
+def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
+                          debut: int = 1, plan: list | None = None) -> tuple[bytes, list[str], list[str]]:
+    source, cible = _ouvrir(document, modele, nom_modele)
 
     corps_tpl = cible.element.body
     sect_modele = corps_tpl.find(qn("w:sectPr"))
-    pages_gardees, pages_modele = _garder_debut(corps_tpl, sect_modele, debut)
+    if plan is None:
+        pages_gardees, pages_modele = _garder_debut(corps_tpl, sect_modele, debut)
+    else:
+        pages_gardees, pages_modele, debut = 0, 0, 1
+        sections_tpl = _decouper(_corps(cible), _styles(cible), False)
+        parties = _decouper(_corps(source), _styles(source), True)
+        effectif = resoudre(valider(plan, len(parties), len(sections_tpl)))
 
     listes = _Listes(source, cible)
     styles = _Styles(source, cible, listes)
@@ -426,9 +512,9 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
     notes = _Notes(source.part, cible.part, lambda el: (nettoyer(el), relations.corriger(el)))
     commentaires = 0
     compte = {"p": 0, "tbl": 0}
-    for enfant in source.element.body:
-        if enfant.tag == qn("w:sectPr"):
-            continue
+
+    def importer(enfant):
+        nonlocal commentaires
         copie = copy.deepcopy(enfant)
         for tag in ("w:commentRangeStart", "w:commentRangeEnd", "w:commentReference"):
             for el in list(copie.iter(qn(tag))):
@@ -437,13 +523,20 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
         notes.corriger(copie)
         nettoyer(copie)
         relations.corriger(copie)
-        if sect_modele is not None:
-            sect_modele.addprevious(copie)
-        else:
-            corps_tpl.append(copie)
         nom = etree.QName(enfant).localname
         if nom in compte:
             compte[nom] += 1
+        return copie
+
+    if plan is None:
+        for enfant in _corps(source):
+            copie = importer(enfant)
+            if sect_modele is not None:
+                sect_modele.addprevious(copie)
+            else:
+                corps_tpl.append(copie)
+    else:
+        _remplir(sections_tpl, parties, effectif, importer, _titres_du_modele(cible))
     notes.enregistrer()
 
     for attr in ("title", "subject", "author", "keywords", "category", "comments"):
@@ -458,6 +551,10 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
     rapport = [f"Document remis dans le modèle « {nom_modele} » : {compte['p']} paragraphe(s), {compte['tbl']} tableau(x), "
                f"{images} image(s). Styles, polices, marges, en-têtes et pieds de page viennent du modèle."]
     avertissements = []
+    if plan is not None:
+        r, a = compte_rendu([t for t, _, _ in sections_tpl], [t for t, _, _ in parties], effectif)
+        rapport += r
+        avertissements += a
     if pages_gardees:
         rapport.append(f"Page(s) 1 à {pages_gardees} du modèle gardée(s) ; le document commence page {pages_gardees + 1}."
                        if pages_gardees > 1 else "Page 1 du modèle gardée ; le document commence page 2.")
@@ -479,6 +576,53 @@ def appliquer_modele_word(document: bytes, modele: bytes, nom_modele: str,
     if sections:
         avertissements.append(f"{sections} saut(s) de section gardé(s), avec les en-têtes, pieds de page et marges du modèle.")
     return sortie.getvalue(), rapport, avertissements
+
+
+def _titres_du_modele(cible) -> dict[int, str]:
+    """Niveau → identifiant du style de titre du modèle (« Titre 1 »…)."""
+    titres = {}
+    for style in cible.styles.element.findall(qn("w:style")):
+        nom = _NOM_TITRE.match((_val(style, "w:name") or "").strip().lower())
+        if nom and style.get(qn("w:type")) == "paragraph":
+            titres.setdefault(int(nom.group(1)), style.get(qn("w:styleId")))
+    return titres
+
+
+def _remplir(sections_tpl, parties, effectif, importer, titres: dict[int, str]) -> None:
+    """Chaque section qui reçoit des parties : son texte d'exemple retiré, les parties à la place, sous son titre."""
+    recues: dict[int, list] = {}
+    porteur = 1  # niveau de la partie qui a ouvert la section (ses sous-parties se placent en dessous)
+    for (titre, entete, elements), (section, garde_titre) in zip(parties, effectif):
+        if section is None:
+            continue
+        copies = recues.setdefault(section, [])
+        if not garde_titre:
+            porteur = titre.niveau
+        elif entete is not None:
+            copie = importer(entete)
+            niveau = min(9, max(1, sections_tpl[section][0].niveau + titre.niveau - porteur))
+            style = titres.get(niveau)
+            if style:  # sous-partie : un niveau sous le titre de la section du modèle
+                ppr = copie.find(qn("w:pPr"))
+                if ppr is None:
+                    ppr = etree.SubElement(copie, qn("w:pPr"))
+                    copie.remove(ppr)
+                    copie.insert(0, ppr)
+                for ancien in ppr.findall(qn("w:pStyle")) + ppr.findall(qn("w:outlineLvl")):
+                    ppr.remove(ancien)
+                ppr.insert(0, etree.Element(qn("w:pStyle")))
+                ppr[0].set(qn("w:val"), style)
+            copies.append(copie)
+        copies.extend(importer(el) for el in elements)
+    for section, copies in recues.items():
+        _, entete, exemple = sections_tpl[section]
+        for el in exemple:
+            if next(el.iter(qn("w:sectPr")), None) is None:  # un saut de section du modèle reste en place
+                el.getparent().remove(el)
+        ancre = entete
+        for copie in copies:
+            ancre.addnext(copie)
+            ancre = copie
 
 
 def options_modele(options: dict[str, Any]) -> tuple[str, bytes]:

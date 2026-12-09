@@ -12,6 +12,10 @@
 - Option « Le document commence à la page » (ou « à la diapositive ») : les premières pages du modèle (couverture,
   sommaire…) sont gardées et le document vient ensuite.
 - Les options d'une conversion peuvent demander un second fichier (le modèle), envoyé avec chaque conversion.
+- Option « Ranger dans les sections du modèle » : chaque partie du document va dans la section du modèle qui lui
+  ressemble (titres Word et leur texte d'exemple, sections PowerPoint). Un tableau par fichier montre le rangement
+  et permet de le corriger avant la conversion ; une partie sans section est laissée de côté, une section vide garde
+  son texte d'exemple.
 - Le modèle choisi est retenu sur le poste (dans le navigateur) d'une visite à l'autre ; bouton « Oublier ».
 
 ### Modifié

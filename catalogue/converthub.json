@@ -19,6 +19,6 @@
     { "title": "Choisissez l'app ou le format", "text": "SpecGen, Mapline, DocAnalyser, AuditErgo, ou « Vers un format »." },
     { "title": "Déposez vos fichiers", "text": "Chacun reçoit la conversion qui convient pour cette app." },
     { "title": "Convertissez et téléchargez", "text": "Fichier par fichier ou tout en .zip." },
-    { "title": "Mettre au modèle", "text": "Dans la section du même nom : choisissez vos modèles Word et PowerPoint, puis déposez vos documents." }
+    { "title": "Mettre au modèle", "text": "Dans la section du même nom : choisissez vos modèles Word et PowerPoint, puis déposez vos documents. Avec « Ranger dans les sections du modèle », vérifiez où va chaque partie avant de lancer." }
   ]
 }

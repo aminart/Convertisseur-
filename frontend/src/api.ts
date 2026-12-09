@@ -14,6 +14,8 @@ export interface Option {
   choix: Choix[];
   /** Pour « fichier » : extensions acceptées (un modèle, envoyé avec chaque conversion). */
   accepte: string[];
+  /** Option « case » qui, cochée, rend celle-ci sans objet (elle est alors cachée). */
+  masque_si: string | null;
 }
 
 export interface Cible {
@@ -89,12 +91,37 @@ export async function analyser(fichier: File): Promise<string[]> {
   return r.cibles;
 }
 
-export async function convertir(fichier: File, cible: string, options: Valeurs, modele: File | null = null): Promise<Resultat> {
+/** Où va une partie du document : une section du modèle (son numéro), avec la partie au-dessus, ou nulle part. */
+export type Place = number | "suite" | null;
+
+export interface Titre {
+  titre: string;
+  niveau: number;
+}
+
+export interface Rangement {
+  sections: Titre[];
+  parties: Titre[];
+  plan: Place[];
+}
+
+/** Mise au modèle par sections : les sections du modèle, les parties du document et le rangement proposé. */
+export async function sectionsDe(fichier: File, cible: string, modele: File): Promise<Rangement> {
+  const corps = new FormData();
+  corps.append("fichier", fichier);
+  corps.append("cible", cible);
+  corps.append("modele", modele);
+  return lire<Rangement>(await fetch("/api/sections", { method: "POST", body: corps }), `Sections illisibles pour ${fichier.name}.`);
+}
+
+export async function convertir(fichier: File, cible: string, options: Valeurs, modele: File | null = null,
+  plan: Place[] | null = null): Promise<Resultat> {
   const corps = new FormData();
   corps.append("fichier", fichier);
   corps.append("cible", cible);
   corps.append("options", JSON.stringify(options));
   if (modele) corps.append("modele", modele);
+  if (plan) corps.append("plan", JSON.stringify(plan));
   return lire<Resultat>(await fetch("/api/convertir", { method: "POST", body: corps }), `Conversion impossible de ${fichier.name}.`);
 }
 

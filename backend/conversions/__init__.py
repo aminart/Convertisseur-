@@ -12,8 +12,8 @@ from .drawio_fichier import NotADrawioFile, looks_like_drawio_image
 from .drawio_mapline import convert_to_bytes as drawio_to_mapline
 from .images import IMAGE_SOURCES, convert_image
 from .mapline_markdown import NotAMaplineFile
-from .modele_ppt import appliquer_modele_ppt
-from .modele_word import appliquer_modele_word, options_modele
+from .modele_ppt import appliquer_modele_ppt, sections_ppt
+from .modele_word import appliquer_modele_word, options_modele, sections_word
 from .tableurs import SEPARATEURS, csv_to_csv, csv_to_json, csv_to_xlsx, decode_text, json_to_csv, json_to_xlsx, xlsx_to_csv, xlsx_to_json
 from .vers_drawio import NotConvertible, extract_drawio, mapline_to_drawio
 from .vers_markdown import SUPPORTED_EXTENSIONS as MARKDOWN_SOURCES, convert_to_markdown
@@ -45,6 +45,7 @@ class Option:
     choix: tuple[Choix, ...] = ()
     aide: str = ""
     accepte: tuple[str, ...] = ()  # pour « fichier » : extensions acceptées
+    masque_si: str = ""  # option « case » qui, cochée, rend celle-ci sans objet (l'interface la cache)
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ class Cible:
     sources: frozenset[str]
     convertir: Callable[[bytes, str, str, dict[str, Any]], Resultat]
     options: tuple[Option, ...] = ()
+    # Mise au modèle : sections du modèle, parties du document et plan proposé (pour la vérification avant conversion)
+    sections: Callable[[bytes, bytes, str], tuple[list, list, list]] | None = None
 
     def lire_options(self, brutes: dict[str, Any]) -> dict[str, Any]:
         """Options reçues de l'interface, vérifiées ; les absentes prennent leur valeur par défaut."""
@@ -140,14 +143,25 @@ def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Re
     return Resultat([(f"{stem}.html", markdown_to_html(texte, stem))])
 
 
-def _au_modele(appliquer: Callable[..., tuple[bytes, list[str], list[str]]]) -> Callable[[bytes, str, str, dict[str, Any]], Resultat]:
+def verifier_modele(content: bytes, extension: str, options: dict[str, Any]) -> tuple[str, bytes]:
+    nom_modele, modele = options_modele(options)
+    for donnees, ext, quoi in ((content, extension, ""), (modele, "." + nom_modele.rsplit(".", 1)[-1].lower(), "Le modèle : ")):
+        probleme = diagnostic(donnees, ext)
+        if probleme:
+            raise ValueError(quoi + (probleme[0].lower() + probleme[1:] if quoi else probleme))
+    return nom_modele, modele
+
+
+def _au_modele(appliquer: Callable[..., tuple[bytes, list[str], list[str]]],
+               lister: Callable[[bytes, bytes, str], tuple[list, list, list]]) -> Callable[[bytes, str, str, dict[str, Any]], Resultat]:
     def convertir(content: bytes, extension: str, stem: str, options: dict[str, Any]) -> Resultat:
-        nom_modele, modele = options_modele(options)
-        for donnees, ext, quoi in ((content, extension, ""), (modele, "." + nom_modele.rsplit(".", 1)[-1].lower(), "Le modèle : ")):
-            probleme = diagnostic(donnees, ext)
-            if probleme:
-                raise ValueError(quoi + (probleme[0].lower() + probleme[1:] if quoi else probleme))
-        sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("debut", 1))
+        nom_modele, modele = verifier_modele(content, extension, options)
+        plan = None
+        if options.get("sections"):  # le plan vérifié dans l'interface, sinon celui proposé
+            plan = options.get("plan")
+            if plan is None:
+                plan = lister(content, modele, nom_modele)[2]
+        sortie, rapport, avertissements = appliquer(content, modele, nom_modele, options.get("debut", 1), plan)
         try:  # aperçu : le texte du résultat
             apercu = convert_to_markdown(sortie, extension, stem)
         except Exception:
@@ -288,25 +302,31 @@ CIBLES: tuple[Cible, ...] = (
         "docx-modele", "Word mis au modèle", ".docx", "Modèles",
         "Le contenu du document dans les styles, polices, marges, en-têtes et pieds de page d'un modèle Word. "
         "Titres, listes, tableaux, images et notes suivent.",
-        ("Word",), frozenset({".docx"}), _au_modele(appliquer_modele_word),
+        ("Word",), frozenset({".docx"}), _au_modele(appliquer_modele_word, sections_word),
         (
             Option("modele", "Modèle Word", "fichier", None, accepte=(".dotx", ".docx"),
                    aide=".dotx, ou un Word déjà à la charte."),
-            Option("debut", "Commencer à la page", "nombre", 1,
+            Option("sections", "Ranger dans les sections du modèle", "case", False,
+                   aide="Chaque partie va sous le titre du modèle qui lui ressemble ; vous vérifiez avant."),
+            Option("debut", "Commencer à la page", "nombre", 1, masque_si="sections",
                    aide="Les pages d'avant (couverture, sommaire…) restent celles du modèle."),
         ),
+        sections=sections_word,
     ),
     Cible(
         "pptx-modele", "PowerPoint mis au modèle", ".pptx", "Modèles",
         "Les diapositives dans le masque, les dispositions, le thème et la taille d'un modèle PowerPoint. "
         "Titres et textes vont dans les zones du modèle ; images, tableaux et notes suivent.",
-        ("PowerPoint",), frozenset({".pptx"}), _au_modele(appliquer_modele_ppt),
+        ("PowerPoint",), frozenset({".pptx"}), _au_modele(appliquer_modele_ppt, sections_ppt),
         (
             Option("modele", "Modèle PowerPoint", "fichier", None, accepte=(".potx", ".pptx"),
                    aide=".potx, ou un PowerPoint déjà à la charte."),
-            Option("debut", "Commencer à la diapositive", "nombre", 1,
+            Option("sections", "Ranger dans les sections du modèle", "case", False,
+                   aide="Les diapositives vont dans la section PowerPoint qui leur ressemble ; vous vérifiez avant."),
+            Option("debut", "Commencer à la diapositive", "nombre", 1, masque_si="sections",
                    aide="Les diapositives d'avant (couverture, sommaire…) restent celles du modèle."),
         ),
+        sections=sections_ppt,
     ),
     Cible(
         "xlsx", "Classeur Excel", ".xlsx", "Tableaux",
