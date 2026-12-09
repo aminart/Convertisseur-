@@ -464,7 +464,7 @@ const Etape: React.FC<{ n: number; id: string; children: React.ReactNode }> = ({
   </h2>
 );
 
-/** Les étapes, en bref : sur l'écran vide de Convertir et dans « À propos ». */
+/** Les étapes, en bref : sur l'écran vide de Convertir. */
 export const GUIDE = ["Choisissez l'app ou le format", "Ajoutez vos fichiers", "Convertissez et téléchargez"];
 
 const Guide: React.FC = () => (

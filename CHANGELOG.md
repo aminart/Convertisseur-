@@ -37,12 +37,11 @@
 - Sans fichier ni format choisi, la liste des formats invite à choisir au lieu d'afficher le premier.
 - Écran vide : un encart « Comment ça marche » en trois étapes ; sur écran tactile, « Ajoutez vos fichiers » au lieu
   de « Glissez ».
-- Page À propos à jour (cartes d'expérience, mise au modèle).
 - Deux sections : « Convertir » et « Mettre au modèle » (nouvel onglet). La mise au modèle n'est plus une app de
   destination : on choisit ses modèles Word et PowerPoint en étape 1, puis on dépose les documents.
 - Beaucoup moins de texte : descriptions des apps et des formats en info-bulle, aides des options raccourcies,
   « Comment ça marche » en trois lignes, compte rendu de chaque fichier replié (« Voir le détail », avec le nombre de
-  remarques), page Formats sans les cartes par destination ni la colonne « Résultat », page À propos réduite.
+  remarques), page Formats sans les cartes par destination ni la colonne « Résultat », page À propos retirée.
 - Pendant la conversion : le fichier en cours (« Fichier 3 sur 6 : … ») au-dessus de la barre, annoncé aux lecteurs
   d'écran.
 

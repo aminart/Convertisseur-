@@ -8,7 +8,7 @@ import { Formats } from "./Formats";
  * Night Navy. Seule l'icône de l'app a sa couleur propre.
  */
 
-type Page = "convertir" | "modele" | "formats" | "a-propos";
+type Page = "convertir" | "modele" | "formats";
 
 interface Sante {
   name: string;
@@ -19,7 +19,6 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "convertir", label: "Convertir" },
   { id: "modele", label: "Mettre au modèle" },
   { id: "formats", label: "Formats" },
-  { id: "a-propos", label: "À propos" },
 ];
 
 const pageDepuisAdresse = (): Page => {
@@ -70,8 +69,7 @@ export const App: React.FC = () => {
         {catalogue && <div className={page === "convertir" ? "flex flex-col gap-6" : "hidden"}><Convertir catalogue={catalogue} section="convertir" /></div>}
         {catalogue && <div className={page === "modele" ? "flex flex-col gap-6" : "hidden"}><Convertir catalogue={catalogue} section="modele" /></div>}
         {catalogue && page === "formats" && <Formats catalogue={catalogue} />}
-        {page === "a-propos" && <APropos sante={sante} />}
-        {!catalogue && !erreur && page !== "a-propos" && <p className="m-0 text-sm text-ink-muted">Chargement…</p>}
+        {!catalogue && !erreur && <p className="m-0 text-sm text-ink-muted">Chargement…</p>}
       </main>
     </div>
   );
@@ -99,25 +97,3 @@ const BoutonTheme: React.FC = () => {
     </button>
   );
 };
-
-const APropos: React.FC<{ sante: Sante | null }> = ({ sante }) => (
-  <>
-    <div className="nn-page-head">
-      <div>
-        <h1 className="nn-page-title">À propos</h1>
-        <p className="nn-page-subtitle">Le convertisseur de la suite Studio Dock.</p>
-      </div>
-    </div>
-    <dl className="nn-card m-0 grid gap-x-6 gap-y-3 p-6 text-sm sm:grid-cols-[160px_minmax(0,1fr)]">
-      <dt className="text-ink-muted">Convertir</dt>
-      <dd className="m-0 text-ink">Documents, schémas draw.io, projets Mapline, tableaux et images, pour les apps de la suite
-        ou vers le format de votre choix (<a className="text-accent underline-offset-2 hover:underline" href="#/formats">liste</a>).</dd>
-      <dt className="text-ink-muted">Mettre au modèle</dt>
-      <dd className="m-0 text-ink">Vos Word et PowerPoint dans le modèle de l'entreprise (.dotx, .potx).</dd>
-      <dt className="text-ink-muted">Confidentialité</dt>
-      <dd className="m-0 text-ink">Tout se fait sur ce poste, sans IA ni connexion. Rien n'est gardé, sauf les modèles choisis.</dd>
-      <dt className="text-ink-muted">Version</dt>
-      <dd className="m-0 text-ink">{sante?.version ?? "…"}</dd>
-    </dl>
-  </>
-);
