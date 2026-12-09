@@ -35,6 +35,9 @@
   les titres du modèle (niveau d'après « 1. », « 1.2 » ou la taille), les puces et numéros tapés à la main deviennent
   ses listes ; en PowerPoint, un titre écrit dans une simple zone de texte en haut va dans la zone de titre. Ces
   titres servent aussi au rangement par sections.
+- Bibliothèque de modèles de l'équipe : les modèles Word et PowerPoint rangés dans le dossier `Modeles` du dossier
+  partagé de Studio Dock (sous-dossiers = groupes) se choisissent dans une liste, sans les importer. Un modèle pris
+  là est relu à chaque ouverture : le remplacer dans le partage suffit pour que tout le monde ait la nouvelle version.
 - Les corrections du rangement par sections sont retenues pour chaque modèle : la fois suivante, une partie au titre
   semblable va d'office là où vous l'aviez mise (« Oublier mes corrections » pour revenir à la proposition).
 - Le modèle choisi est retenu sur le poste (dans le navigateur) d'une visite à l'autre ; bouton « Oublier ».

@@ -1,7 +1,8 @@
 import React from "react";
 import {
-  Catalogue, Cible, Destination, ErreurApi, FichierConverti, Option, Place, Rangement, Resultat, Valeur, Valeurs,
-  analyser, convertir, extensionDe, fichierTelQuel, sectionsDe, taille, telecharger, telechargerTout,
+  Bibliotheque, Catalogue, Cible, Destination, ErreurApi, FichierConverti, ModeleBibliotheque, Option, Place, Rangement,
+  Resultat, Valeur, Valeurs, analyser, chargerBibliotheque, convertir, extensionDe, fichierBibliotheque, fichierTelQuel,
+  sectionsDe, taille, telecharger, telechargerTout,
 } from "./api";
 import { Apercu, aUnApercu } from "./Apercus";
 import { IconeAttention, IconeCroix, IconeDepot, IconeErreur, IconeFichier, IconeOk, IconeTelecharger } from "./icones";
@@ -133,10 +134,34 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
     lireModeles().then((lus) => { if (actif) setModeles((m) => ({ ...lus, ...m })); });
     return () => { actif = false; };
   }, []);
-  const changerModele = (cible: string, fichier: File | null) => {
+  // Bibliothèque de l'équipe : les modèles qui en viennent sont relus au démarrage (dernière version du partage)
+  const [biblio, setBiblio] = React.useState<Bibliotheque | null>(null);
+  const [depuisBiblio, setDepuisBiblio] = React.useState<Record<string, string>>(() => ({ ...(retenus.bibliotheque ?? {}) }));
+  const changerModele = (cible: string, fichier: File | null, idBiblio?: string) => {
     setModeles((m) => ({ ...m, [cible]: fichier }));
     void retenirModele(cible, fichier);
+    setDepuisBiblio((d) => {
+      const suite = { ...d };
+      if (idBiblio) suite[cible] = idBiblio;
+      else delete suite[cible];
+      enregistrerReglages({ bibliotheque: suite });
+      return suite;
+    });
   };
+  React.useEffect(() => {
+    if (!modele) return;
+    let actif = true;
+    chargerBibliotheque().then((b) => {
+      if (!actif) return;
+      setBiblio(b);
+      for (const [cible, id] of Object.entries(retenus.bibliotheque ?? {})) {
+        const m = b.modeles.find((x) => x.id === id);
+        if (m) fichierBibliotheque(m).then((f) => { if (actif) { setModeles((x) => ({ ...x, [cible]: f })); void retenirModele(cible, f); } })
+          .catch(() => { /* la copie retenue sur le poste reste utilisée */ });
+      }
+    }).catch(() => { if (actif) setBiblio(null); });
+    return () => { actif = false; };
+  }, [modele, retenus]);
   const manqueModele = (c: Cible) => optionFichier(c) !== null && !modeles[c.id];
   const parSections = (c: Cible) => Boolean(options[c.id]?.sections) && !manqueModele(c);
   const cleRangement = (c: Cible) => {
@@ -361,7 +386,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const colonneDroite = !modele || entrees.length > 0;
   const champsOptions = (c: Cible) => c.options.filter((o) => !(o.masque_si && options[c.id]?.[o.masque_si])).map((o) => (
     o.type === "fichier"
-      ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null} onChange={(f) => changerModele(c.id, f)} />
+      ? <ChampModele key={o.id} cible={c} option={o} fichier={modeles[c.id] ?? null} onChange={(f, id) => changerModele(c.id, f, id)}
+          bibliotheque={biblio} idBiblio={depuisBiblio[c.id]} />
       : <ChampOption key={o.id} cible={c} option={o} valeur={options[c.id][o.id]} onChange={(v) => changerOption(c, o.id, v)} />
   ));
 
@@ -635,9 +661,21 @@ const ChampNombre: React.FC<{ id: string; option: Option; valeur: number; onChan
 };
 
 /** Le modèle (second fichier) d'une conversion : choisi une fois, utilisé pour tous les fichiers. */
-const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null; onChange: (f: File | null) => void }> = ({ cible, option, fichier, onChange }) => {
+const ChampModele: React.FC<{
+  cible: Cible; option: Option; fichier: File | null; onChange: (f: File | null, idBiblio?: string) => void;
+  bibliotheque: Bibliotheque | null; idBiblio: string | undefined;
+}> = ({ cible, option, fichier, onChange, bibliotheque, idBiblio }) => {
   const id = `option-${cible.id}-${option.id}`;
   const champ = React.useRef<HTMLInputElement>(null);
+  const [lecture, setLecture] = React.useState<{ etape: "attente" | "lecture" } | { etape: "erreur"; message: string }>({ etape: "attente" });
+  const proposes = (bibliotheque?.modeles ?? []).filter((m) => option.accepte.includes(extensionDe(m.id)));
+  const groupes = [...new Set(proposes.map((m) => m.groupe))];
+  const prendre = (m: ModeleBibliotheque) => {
+    setLecture({ etape: "lecture" });
+    fichierBibliotheque(m)
+      .then((f) => { onChange(f, m.id); setLecture({ etape: "attente" }); })
+      .catch((e: Error) => setLecture({ etape: "erreur", message: e.message }));
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <span id={`${id}-titre`} className="text-sm font-medium text-ink">{option.libelle}</span>
@@ -645,6 +683,7 @@ const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null
         <div className="flex items-center gap-2 rounded border border-line bg-surface px-3 py-2">
           <IconeFichier extension={extensionDe(fichier.name)} />
           <span className="min-w-0 flex-1 truncate text-sm text-ink" title={fichier.name}>{fichier.name}</span>
+          {idBiblio && <span className="nn-chip shrink-0" title={idBiblio}>{t("Bibliothèque")}</span>}
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => champ.current?.click()}>
             {t("Changer")}
           </button>
@@ -660,6 +699,21 @@ const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null
       )}
       <input ref={champ} id={id} type="file" accept={option.accepte.join(",")} className="hidden" aria-labelledby={`${id}-titre`}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onChange(f); e.target.value = ""; }} />
+      {proposes.length > 0 && (
+        <select className="nn-input" value="" disabled={lecture.etape === "lecture"} aria-label={t("Modèles de l'équipe")}
+          onChange={(e) => { const m = proposes.find((x) => x.id === e.target.value); if (m) prendre(m); }}>
+          <option value="" disabled>{lecture.etape === "lecture" ? t("Lecture du modèle…") : t("Ou prendre un modèle de l'équipe…")}</option>
+          {groupes.map((g) => (
+            <optgroup key={g} label={g ? g.replace(/\//g, " › ") : t("Modèles de l'équipe")}>
+              {proposes.filter((m) => m.groupe === g).map((m) => <option key={m.id} value={m.id}>{m.nom}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      )}
+      {bibliotheque?.dossier && !bibliotheque.disponible && (
+        <span className="text-[13px] text-ink-muted" title={bibliotheque.dossier}>{t("Bibliothèque de l'équipe inaccessible (dossier partagé non connecté).")}</span>
+      )}
+      {lecture.etape === "erreur" && <span role="alert" className="text-[13px] text-danger-text">{lecture.message}</span>}
       {option.aide && <span id={`${id}-aide`} className="text-[13px] text-ink-muted">{option.aide}</span>}
     </div>
   );

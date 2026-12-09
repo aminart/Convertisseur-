@@ -119,6 +119,32 @@ export async function sectionsDe(fichier: File, cible: string, modele: File): Pr
   return lire<Rangement>(await appeler("/api/sections", { method: "POST", body: corps }), t("Sections illisibles pour {nom}.", { nom: fichier.name }));
 }
 
+/** Un modèle de la bibliothèque de l'équipe (dossier partagé de Studio Dock). */
+export interface ModeleBibliotheque {
+  id: string; // chemin dans la bibliothèque
+  nom: string;
+  groupe: string; // sous-dossier, « » à la racine
+  type: "word" | "powerpoint";
+  taille: number;
+  modifie: number; // secondes
+}
+
+export interface Bibliotheque {
+  dossier: string | null;
+  disponible: boolean;
+  modeles: ModeleBibliotheque[];
+}
+
+export const chargerBibliotheque = async (): Promise<Bibliotheque> =>
+  lire<Bibliotheque>(await appeler("/api/bibliotheque"), t("Bibliothèque de modèles indisponible."));
+
+/** Le fichier d'un modèle de la bibliothèque, lu à chaque fois : on a toujours sa dernière version. */
+export async function fichierBibliotheque(m: ModeleBibliotheque): Promise<File> {
+  const r = await appeler(`/api/bibliotheque/fichier?id=${encodeURIComponent(m.id)}`);
+  if (!r.ok) await lire(r, t("Modèle illisible : {nom}", { nom: m.nom }));
+  return new File([await r.blob()], m.id.split("/").pop()!, { lastModified: Math.round(m.modifie * 1000) });
+}
+
 /** Le texte d'un Word ou d'un PowerPoint produit, demandé seulement quand on ouvre son aperçu (il est lent à calculer). */
 export async function apercuOffice(f: FichierConverti): Promise<{ apercu: string; apercu_tronque: boolean }> {
   const corps = new FormData();

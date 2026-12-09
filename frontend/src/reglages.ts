@@ -7,6 +7,8 @@ export interface Reglages {
   derniereApp: string;
   cibleManuelle: string | null;
   options: Record<string, Valeurs>;
+  /** Modèle pris dans la bibliothèque de l'équipe, par conversion : relu au démarrage pour avoir sa dernière version. */
+  bibliotheque: Record<string, string>;
 }
 
 const CLE = "converthub.reglages";

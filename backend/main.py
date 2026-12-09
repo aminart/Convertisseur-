@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+import bibliotheque
 import securite
 from traduction import langue, titre, traduire
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
@@ -216,6 +217,29 @@ async def convertir(requete: Request, fichier: UploadFile = File(...), cible: st
         "apercu": apercu[:APERCU_MAX] if apercu else None,
         "apercu_tronque": bool(apercu and len(apercu) > APERCU_MAX),
     }
+
+
+@app.get("/api/bibliotheque")
+async def bibliotheque_de_modeles() -> dict[str, object]:
+    """Les modèles de l'équipe (dossier partagé de Studio Dock, ou CONVERTHUB_MODELES), en lecture seule."""
+    racine, source = bibliotheque.dossier()
+    if racine is None:
+        return {"dossier": None, "source": "", "disponible": False, "modeles": []}
+    disponible = await run_in_threadpool(racine.is_dir)  # un lecteur réseau déconnecté peut être lent à répondre
+    modeles = await run_in_threadpool(bibliotheque.lister, racine) if disponible else []
+    return {"dossier": str(racine), "source": source, "disponible": disponible, "modeles": [m.public() for m in modeles]}
+
+
+@app.get("/api/bibliotheque/fichier")
+async def modele_de_la_bibliotheque(id: str) -> FileResponse:
+    racine, _ = bibliotheque.dossier()
+    chemin = await run_in_threadpool(bibliotheque.chemin_sur, racine, id) if racine is not None else None
+    if chemin is None:
+        raise HTTPException(status_code=404, detail="Ce modèle n'est plus dans la bibliothèque.")
+    if chemin.stat().st_size > TAILLE_MAX:
+        raise HTTPException(status_code=413, detail=f"{chemin.name} dépasse {TAILLE_MAX // (1024 * 1024)} Mo.")
+    return FileResponse(chemin, filename=chemin.name, media_type="application/octet-stream",
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/apercu")

@@ -116,6 +116,31 @@ dépend que du document et du modèle.
 - **Mise en forme manuelle** : polices, tailles, couleurs et espacements posés à la main sont retirés : le modèle
   décide. Le gras, l'italique et le souligné restent.
 
+#### Bibliothèque de modèles de l'équipe
+
+Plutôt que d'importer les modèles sur chaque poste, on les range une fois dans le dossier partagé de Studio Dock
+(celui des mises à jour, par exemple sur le disque Q:), dans un sous-dossier `Modeles` :
+
+```
+Q:\StudioDock-partage\
+  catalogue.json, StudioDock\, SpecGen\…      (Studio Dock)
+  Modeles\
+    Charte générale.dotx
+    Direction\Rapport de projet.dotx
+    Marketing\Présentation client.potx
+```
+
+- Dans « Mettre au modèle », chaque modèle (Word, PowerPoint) propose « Ou prendre un modèle de l'équipe… », rangé
+  par sous-dossier (deux niveaux au plus). Les `.dotx`/`.docx` vont au modèle Word, les `.potx`/`.pptx` au
+  PowerPoint. L'import d'un fichier reste possible.
+- Un modèle pris dans la bibliothèque est relu à chaque ouverture de l'app : remplacer le fichier dans le dossier
+  partagé suffit pour que tout le monde ait la nouvelle version. Si le partage n'est pas connecté, la dernière copie
+  gardée sur le poste sert.
+- Le dossier est trouvé tout seul : ConvertHub lit le dossier partagé dans les réglages de Studio Dock
+  (`%LOCALAPPDATA%\StudioDock\config.json`, ou `studiodock.config.json` préparé par l'administratrice). Pour un
+  autre dossier : variable d'environnement `CONVERTHUB_MODELES`.
+- Lecture seule : l'app n'écrit jamais dans ce dossier et n'en lit que des modèles (`backend/bibliotheque.py`).
+
 ### Documents → Markdown
 
 Repris de SpecGen (`backend/markdown_converter.py`) : MarkItDown pour Word, PDF, PowerPoint et HTML (sans sa
@@ -186,9 +211,10 @@ Publier : notez les changements dans `CHANGELOG.md` (« Non publié »), puis un
 |---|---|
 | `backend/app_info.py` | Identité de l'app (id, nom, programme, port). |
 | `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. |
-| `backend/main.py` | Serveur : `/health`, `/api/conversions`, `/api/analyser`, `/api/sections`, `/api/convertir`, `/api/apercu`, `/api/archive`, interface. |
+| `backend/main.py` | Serveur : `/health`, `/api/conversions`, `/api/analyser`, `/api/sections`, `/api/convertir`, `/api/apercu`, `/api/archive`, `/api/bibliotheque`, interface. |
 | `backend/securite.py` | Protection de l'API locale (voir SECURITY.md). |
 | `backend/traduction.py` | Version anglaise de ce que renvoie le serveur. |
+| `backend/bibliotheque.py` | Bibliothèque de modèles de l'équipe (dossier partagé de Studio Dock), en lecture seule. |
 | `backend/conversions/` | Le catalogue et les conversions. |
 | `frontend/` | Interface React + Tailwind avec Night Navy (textes anglais : `src/en.json`). |
 | `catalogue/converthub.json` | Fiche de l'app pour le catalogue de Studio Dock. |
