@@ -5,6 +5,7 @@ import {
 } from "./api";
 import { Apercu, aUnApercu } from "./Apercus";
 import { IconeAttention, IconeCroix, IconeDepot, IconeErreur, IconeFichier, IconeOk, IconeTelecharger } from "./icones";
+import { t, tn, langueCourante } from "./i18n";
 import { lireModeles, retenirModele } from "./modeles";
 import { enregistrerReglages, lireReglages } from "./reglages";
 
@@ -19,14 +20,13 @@ import { enregistrerReglages, lireReglages } from "./reglages";
  */
 
 const AUTRE = "autre";
-const MODELES = "Modèles";
 const CHARTE = "charte";
 
 export type Section = "convertir" | "modele";
 
 /** Ce que voit une section : ses conversions, et les apps qui en ont besoin. */
 function vueDe(complet: Catalogue, section: Section): Catalogue {
-  const cibles = complet.cibles.filter((c) => (c.famille === MODELES) === (section === "modele"));
+  const cibles = complet.cibles.filter((c) => c.options.some((o) => o.type === "fichier") === (section === "modele"));
   const ids = new Set(cibles.map((c) => c.id));
   const destinations = complet.destinations
     .filter((d) => (d.id === CHARTE) === (section === "modele"))
@@ -88,6 +88,7 @@ function optionsDepart(catalogue: Catalogue, retenues: Record<string, Valeurs> |
 }
 
 type Filtre = "tous" | "echecs" | "a-faire" | "convertis" | "autres";
+// Libellés en français : traduits à l'affichage
 const FILTRES: [Filtre, string][] = [["tous", "Tous"], ["echecs", "Échecs"], ["a-faire", "À convertir"], ["convertis", "Convertis"], ["autres", "Non convertis"]];
 /** Au-delà, la liste se filtre et les comptes rendus sont repliés. */
 const LISTE_LONGUE = 5;
@@ -98,7 +99,6 @@ const signatureDe = (cible: Cible, options: Record<string, Valeurs>, modeles: Re
   const m = modeles[cible.id];
   return `${cible.id}|${JSON.stringify(options[cible.id])}|${m ? `${m.name}:${m.size}:${m.lastModified}` : ""}`;
 };
-const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
 
 export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = ({ catalogue: complet, section }) => {
   const modele = section === "modele";
@@ -134,7 +134,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const parSections = (c: Cible) => Boolean(options[c.id]?.sections) && !manqueModele(c);
   const cleRangement = (c: Cible) => {
     const m = modeles[c.id];
-    return `${c.id}|${m ? `${m.name}:${m.size}:${m.lastModified}` : ""}`;
+    return `${c.id}|${m ? `${m.name}:${m.size}:${m.lastModified}` : ""}|${langueCourante()}`;
   };
   const [filtre, setFiltre] = React.useState<Filtre>("tous");
   const [retrait, setRetrait] = React.useState<{ avant: Entree[]; message: string } | null>(null);
@@ -231,7 +231,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const retirer = (cles: string[] | null) => {
     const partants = cles ? entrees.filter((e) => cles.includes(e.cle)) : entrees;
     if (!partants.length) return;
-    setRetrait({ avant: entrees, message: partants.length > 1 ? `${partants.length} fichiers retirés` : `${partants[0].fichier.name} retiré` });
+    setRetrait({ avant: entrees, message: partants.length > 1 ? t("{n} fichiers retirés", { n: partants.length }) : t("{nom} retiré", { nom: partants[0].fichier.name }) });
     setEntrees((liste) => liste.filter((e) => !partants.includes(e)));
   };
   const annulerRetrait = () => {
@@ -294,7 +294,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
       const originaux = await Promise.all(prets.map((l) => fichierTelQuel(l.entree.fichier)));
       await telechargerTout([...fichiersConvertis, ...originaux], destination ? `pour-${destination.id}.zip` : "conversions.zip");
     } catch (err) {
-      setErreurArchive(err instanceof Error ? err.message : "Archive impossible.");
+      setErreurArchive(err instanceof Error ? err.message : t("Archive impossible."));
     }
   };
   // Résultats obtenus avec d'autres réglages (autre app, autre format, options changées) : signalés une seule fois
@@ -305,20 +305,21 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const changerOption = (cible: Cible, id: string, valeur: Valeur) =>
     setOptions((o) => ({ ...o, [cible.id]: { ...o[cible.id], [id]: valeur } }));
 
-  const libelleBouton = enCours ? `Conversion… ${progression!.fait + 1}/${progression!.total}`
-    : aConvertir.length ? `Convertir ${aConvertir.length > 1 ? `${aConvertir.length} fichiers` : "le fichier"}`
-    : bilan.convertis ? "Tout est converti" : "Convertir";
+  const libelleBouton = enCours ? t("Conversion… {fait}/{total}", { fait: progression!.fait + 1, total: progression!.total })
+    : aConvertir.length ? tn(aConvertir.length, "Convertir le fichier", "Convertir {n} fichiers")
+    : bilan.convertis ? t("Tout est converti") : t("Convertir");
   const actions = (
     <Actions libelle={libelleBouton} desactive={!aConvertir.length || enCours || analyseEnCours} onConvertir={lancer}
       progression={progression} archivable={archivable && !enCours} onArchiver={archiver}
-      nomArchive={destination && !modele ? `Tout télécharger pour ${destination.nom} (.zip)` : "Tout télécharger (.zip)"} />
+      nomArchive={destination && !modele ? t("Tout télécharger pour {nom} (.zip)", { nom: destination.nom }) : t("Tout télécharger (.zip)")} />
   );
 
   const filtrer = (f: Filtre) => {
     setFiltre(f);
     document.getElementById(`${px}filtre-fichiers`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-  const viseeCourte = destination ? `Pour ${destination.nom}` : cibleAutre ? `En ${cibleAutre.libelle} (${cibleAutre.extension})` : "Format à choisir";
+  const viseeCourte = destination ? t("Pour {nom}", { nom: destination.nom })
+    : cibleAutre ? t("En {format} ({extension})", { format: cibleAutre.libelle, extension: cibleAutre.extension }) : t("Format à choisir");
   // Convertir : options, conversion, ou à vide le mini-guide. Mettre au modèle : la conversion, une fois les fichiers là.
   const colonneDroite = !modele || entrees.length > 0;
   const champsOptions = (c: Cible) => c.options.filter((o) => !(o.masque_si && options[c.id]?.[o.masque_si])).map((o) => (
@@ -331,14 +332,14 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
     <>
       <div className="nn-page-head">
         <div>
-          <h1 className="nn-page-title">{modele ? "Mettre au modèle" : "Convertir des fichiers"}</h1>
-          <p className="nn-page-subtitle">{modele ? "Vos Word et PowerPoint dans le modèle de l'entreprise." : "Pour les apps de la suite, ou vers le format de votre choix."}</p>
+          <h1 className="nn-page-title">{modele ? t("Mettre au modèle") : t("Convertir des fichiers")}</h1>
+          <p className="nn-page-subtitle">{modele ? t("Vos Word et PowerPoint dans le modèle de l'entreprise.") : t("Pour les apps de la suite, ou vers le format de votre choix.")}</p>
         </div>
       </div>
 
       {modele ? (
         <section aria-labelledby="titre-modeles" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
-          <Etape n={1} id="titre-modeles">Vos modèles</Etape>
+          <Etape n={1} id="titre-modeles">{t("Vos modèles")}</Etape>
           <div className="grid gap-6 md:grid-cols-2">
             {catalogue.cibles.map((c) => (
               <fieldset key={c.id} aria-label={c.libelle} className="m-0 flex min-w-0 flex-col gap-4 rounded-lg border border-line p-4" disabled={enCours}>
@@ -350,7 +351,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
       ) : (
       <section aria-labelledby="titre-destination" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Etape n={1} id="titre-destination">Pour quoi faire ?</Etape>
+          <Etape n={1} id="titre-destination">{t("Pour quoi faire ?")}</Etape>
           <ChoixMode format={!destination} desactive={enCours}
             onChoisir={(format) => choisirDestination(format ? AUTRE : derniereApp ?? catalogue.destinations[0]?.id ?? AUTRE)} />
         </div>
@@ -370,32 +371,32 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
         <section aria-labelledby={`${px}titre-fichiers`} className="nn-card flex flex-col gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Etape n={2} id={`${px}titre-fichiers`}>{modele ? "Vos documents" : "Vos fichiers"}</Etape>
-              {!modele && <span className="nn-chip" title="Choisi à l'étape 1">{viseeCourte}</span>}
+              <Etape n={2} id={`${px}titre-fichiers`}>{modele ? t("Vos documents") : t("Vos fichiers")}</Etape>
+              {!modele && <span className="nn-chip" title={t("Choisi à l'étape 1")}>{viseeCourte}</span>}
             </div>
             {entrees.length > 0 && (
               <button type="button" className="text-sm text-accent underline-offset-2 hover:underline disabled:opacity-50"
                 onClick={() => retirer(null)} disabled={enCours}>
-                Tout retirer
+                {t("Tout retirer")}
               </button>
             )}
           </div>
           <Depot accept={catalogue.sources.join(",")} compact={entrees.length > 0} onFichiers={ajouter}
-            aide={modele ? "Word (.docx) et PowerPoint (.pptx)" : `${Math.round(catalogue.taille_max / 1024 / 1024)} Mo max par fichier`} />
+            aide={modele ? t("Word (.docx) et PowerPoint (.pptx)") : t("{n} Mo max par fichier", { n: Math.round(catalogue.taille_max / 1024 / 1024) })} />
           {anciens.length > 0 && (
             <p role="status" className="m-0 flex gap-2 rounded border border-line bg-surface-2 px-3 py-2.5 text-[13px] text-ink-body">
               <span className="mt-px shrink-0 text-ink-muted"><IconeAttention /></span>
               <span>
-                {pluriel(anciens.length, "résultat date", "résultats datent")} des réglages précédents (hors .zip).
-                {anciensARefaire > 0 && " « Convertir » les refait."}
+                {tn(anciens.length, "{n} résultat date des réglages précédents (hors .zip).", "{n} résultats datent des réglages précédents (hors .zip).")}
+                {anciensARefaire > 0 && ` ${t("« Convertir » les refait.")}`}
               </span>
             </p>
           )}
           {longue && (
-            <div className="nn-segmented h-auto max-w-full flex-wrap self-start" role="group" aria-label="Afficher" id={`${px}filtre-fichiers`}>
+            <div className="nn-segmented h-auto max-w-full flex-wrap self-start" role="group" aria-label={t("Afficher")} id={`${px}filtre-fichiers`}>
               {FILTRES.map(([f, libelle]) => (
                 <button key={f} type="button" className="h-7 px-2.5" aria-pressed={filtreActif === f} onClick={() => setFiltre(f)}>
-                  {libelle} <span className="text-ink-subtle">{nombre(f)}</span>
+                  {t(libelle)} <span className="text-ink-subtle">{nombre(f)}</span>
                 </button>
               ))}
             </div>
@@ -410,24 +411,24 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
                   onPlace={(i, place) => rangement?.etape === "ok" && modifier(entree.cle, { rangement: { ...rangement,
                     donnees: { ...rangement.donnees, plan: rangement.donnees.plan.map((x, j) => (j === i ? place : x)) } } })} />
               ))}
-              {!visibles.length && <li className="py-6 text-center text-sm text-ink-muted">Aucun fichier dans « {FILTRES.find(([f]) => f === filtreActif)![1]} ».</li>}
+              {!visibles.length && <li className="py-6 text-center text-sm text-ink-muted">{t("Aucun fichier dans « {filtre} ».", { filtre: t(FILTRES.find(([f]) => f === filtreActif)![1]) })}</li>}
             </ul>
           )}
         </section>
 
         {colonneDroite && (
-          <aside aria-label={entrees.length ? "Options et conversion" : "Comment ça marche"} className="flex flex-col gap-4 lg:sticky lg:top-20">
+          <aside aria-label={entrees.length ? t("Options et conversion") : t("Comment ça marche")} className="flex flex-col gap-4 lg:sticky lg:top-20">
             {!entrees.length && !ciblesAvecOptions.length && !modele && <Guide />}
             {!modele && ciblesAvecOptions.map((c) => (
               <fieldset key={c.id} className="nn-card m-0 flex flex-col gap-4 p-5" disabled={enCours}>
-                <legend className="float-left mb-1 w-full p-0 text-sm font-bold text-ink">Options · {c.libelle}</legend>
+                <legend className="float-left mb-1 w-full p-0 text-sm font-bold text-ink">{t("Options · {format}", { format: c.libelle })}</legend>
                 {champsOptions(c)}
               </fieldset>
             ))}
 
             {entrees.length > 0 && (
               <section aria-labelledby={`${px}titre-convertir`} className="nn-card hidden flex-col gap-3 p-5 lg:flex">
-                <Etape n={3} id={`${px}titre-convertir`}>{modele ? "Mettre au modèle" : "Convertir"}</Etape>
+                <Etape n={3} id={`${px}titre-convertir`}>{modele ? t("Mettre au modèle") : t("Convertir")}</Etape>
                 <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} />
                 {actions}
               </section>
@@ -440,7 +441,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
       {retrait && (
         <div role="status" className={`fixed left-1/2 z-20 flex -translate-x-1/2 items-center gap-4 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink shadow-lg ${entrees.length ? "bottom-36 lg:bottom-6" : "bottom-6"}`}>
           <span>{retrait.message}</span>
-          <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={annulerRetrait}>Annuler</button>
+          <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={annulerRetrait}>{t("Annuler")}</button>
         </div>
       )}
 
@@ -460,21 +461,21 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
 const Etape: React.FC<{ n: number; id: string; children: React.ReactNode }> = ({ n, id, children }) => (
   <h2 id={id} className="m-0 flex items-center gap-2.5 text-[17px] font-bold text-ink">
     <span aria-hidden="true" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-softer text-[13px] font-bold text-accent">{n}</span>
-    <span><span className="sr-only">Étape {n} : </span>{children}</span>
+    <span><span className="sr-only">{t("Étape {n} : ", { n })}</span>{children}</span>
   </h2>
 );
 
-/** Les étapes, en bref : sur l'écran vide de Convertir. */
+/** Les étapes, en bref : sur l'écran vide de Convertir (traduites à l'affichage). */
 export const GUIDE = ["Choisissez l'app ou le format", "Ajoutez vos fichiers", "Convertissez et téléchargez"];
 
 const Guide: React.FC = () => (
   <section aria-labelledby="titre-guide" className="nn-card flex flex-col gap-3 p-5">
-    <h2 id="titre-guide" className="m-0 text-sm font-bold text-ink">Comment ça marche</h2>
+    <h2 id="titre-guide" className="m-0 text-sm font-bold text-ink">{t("Comment ça marche")}</h2>
     <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
       {GUIDE.map((titre, i) => (
         <li key={titre} className="flex items-center gap-2.5 text-sm text-ink">
           <span aria-hidden="true" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-softer text-[12px] font-bold text-accent">{i + 1}</span>
-          {titre}
+          {t(titre)}
         </li>
       ))}
     </ol>
@@ -501,8 +502,8 @@ function useFleches(valeurs: string[], choisie: string, onChoisir: (v: string) =
 }
 
 const ChoixMode: React.FC<{ format: boolean; desactive: boolean; onChoisir: (format: boolean) => void }> = ({ format, desactive, onChoisir }) => (
-  <div className="nn-segmented h-9" role="group" aria-label="Choisir par app ou par format">
-    {([[false, "Pour une app"], [true, "Vers un format"]] as const).map(([v, libelle]) => (
+  <div className="nn-segmented h-9" role="group" aria-label={t("Choisir par app ou par format")}>
+    {([[false, t("Pour une app")], [true, t("Vers un format")]] as const).map(([v, libelle]) => (
       <button key={libelle} type="button" className="px-3 text-sm" aria-pressed={v === format} disabled={desactive} onClick={() => onChoisir(v)}>
         {libelle}
       </button>
@@ -531,16 +532,16 @@ const ChoixFormat: React.FC<{ cibles: Cible[]; choisie: string | null; compte: (
   const c = cibles.find((x) => x.id === choisie);
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor="format-arrivee" className="text-sm font-medium text-ink">Format d'arrivée</label>
+      <label htmlFor="format-arrivee" className="text-sm font-medium text-ink">{t("Format d'arrivée")}</label>
       <select id="format-arrivee" className="nn-input max-w-md" value={choisie ?? ""} disabled={desactive || !cibles.length}
         onChange={(e) => onChoisir(e.target.value)} title={c?.description}>
-        {!cibles.length && <option value="">Aucun format possible pour ces fichiers</option>}
-        {cibles.length > 0 && !choisie && <option value="" disabled>Choisissez un format…</option>}
+        {!cibles.length && <option value="">{t("Aucun format possible pour ces fichiers")}</option>}
+        {cibles.length > 0 && !choisie && <option value="" disabled>{t("Choisissez un format…")}</option>}
         {familles.map((f) => (
           <optgroup key={f} label={f}>
             {cibles.filter((x) => x.famille === f).map((x) => (
               <option key={x.id} value={x.id}>
-                {x.libelle} ({x.extension}){compte ? ` · ${compte(x.id)}/${total} fichiers` : ""}
+                {x.libelle} ({x.extension}){compte ? ` · ${t("{n}/{total} fichiers", { n: compte(x.id), total })}` : ""}
               </option>
             ))}
           </optgroup>
@@ -608,16 +609,16 @@ const ChampModele: React.FC<{ cible: Cible; option: Option; fichier: File | null
           <IconeFichier extension={extensionDe(fichier.name)} />
           <span className="min-w-0 flex-1 truncate text-sm text-ink" title={fichier.name}>{fichier.name}</span>
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => champ.current?.click()}>
-            Changer
+            {t("Changer")}
           </button>
           <button type="button" className="text-sm text-ink-muted underline-offset-2 hover:underline" onClick={() => onChange(null)}
-            aria-label={`Oublier le modèle ${fichier.name}`}>
-            Oublier
+            aria-label={t("Oublier le modèle {nom}", { nom: fichier.name })}>
+            {t("Oublier")}
           </button>
         </div>
       ) : (
         <button type="button" className="nn-btn nn-btn-secondary" aria-describedby={`${id}-titre ${id}-aide`} onClick={() => champ.current?.click()}>
-          Choisir le modèle
+          {t("Choisir le modèle")}
         </button>
       )}
       <input ref={champ} id={id} type="file" accept={option.accepte.join(",")} className="hidden" aria-labelledby={`${id}-titre`}
@@ -636,11 +637,11 @@ const Actions: React.FC<{
   <div className="flex flex-col gap-2">
     {/* Annoncé aux lecteurs d'écran : quel fichier, et où on en est */}
     <p className="m-0 min-w-0 truncate text-[13px] text-ink-muted empty:hidden" aria-live="polite">
-      {progression?.nom ? `Fichier ${progression.fait + 1} sur ${progression.total} : ${progression.nom}` : ""}
+      {progression?.nom ? t("Fichier {n} sur {total} : {nom}", { n: progression.fait + 1, total: progression.total, nom: progression.nom }) : ""}
     </p>
     {progression && (
-      <div role="progressbar" aria-label="Progression de la conversion" aria-valuemin={0} aria-valuemax={progression.total}
-        aria-valuenow={progression.fait} aria-valuetext={`${progression.fait} fichier${progression.fait > 1 ? "s" : ""} sur ${progression.total}`}
+      <div role="progressbar" aria-label={t("Progression de la conversion")} aria-valuemin={0} aria-valuemax={progression.total}
+        aria-valuenow={progression.fait} aria-valuetext={tn(progression.fait, "{n} fichier sur {total}", "{n} fichiers sur {total}", { total: progression.total })}
         className="h-1.5 overflow-hidden rounded-full bg-surface-3">
         <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.max(4, (progression.fait / progression.total) * 100)}%` }} />
       </div>
@@ -666,16 +667,19 @@ const Bilan: React.FC<{
   // Avec une longue liste, chaque pastille affiche les fichiers concernés
   const pastille = (cle: string, classe: string, texte: string, filtre: Filtre) => onFiltre
     ? <button key={cle} type="button" className={`nn-chip ${classe} cursor-pointer hover:underline`} onClick={() => onFiltre(filtre)}
-        title="Afficher ces fichiers">{texte}</button>
+        title={t("Afficher ces fichiers")}>{texte}</button>
     : <span key={cle} className={`nn-chip ${classe}`}>{texte}</span>;
   const morceaux: React.ReactNode[] = [];
-  if (convertis) morceaux.push(pastille("c", "nn-chip-success", pluriel(convertis, "converti", "convertis"), "convertis"));
-  if (echecs) morceaux.push(pastille("e", "nn-chip-danger", pluriel(echecs, "échec", "échecs"), "echecs"));
-  if (aRefaire) morceaux.push(pastille("r", "nn-chip-warning", pluriel(aRefaire, "à refaire", "à refaire"), "a-faire"));
-  if (prets) morceaux.push(pastille("p", "", `${pluriel(prets, "déjà prêt", "déjà prêts")}${destination ? ` pour ${destination.nom}` : ""}`, "autres"));
-  if (inutiles) morceaux.push(pastille("i", "", `${pluriel(inutiles, "fichier", "fichiers")}${destination
-    ? ` pas utile${inutiles > 1 ? "s" : ""} pour ${destination.nom}` : ` qui ne se convertissent pas en ${cibleAutre?.libelle ?? "ce format"}`}`, "autres"));
-  if (nonPris) morceaux.push(pastille("n", "", pluriel(nonPris, "format non pris en charge", "formats non pris en charge"), "autres"));
+  if (convertis) morceaux.push(pastille("c", "nn-chip-success", tn(convertis, "{n} converti", "{n} convertis"), "convertis"));
+  if (echecs) morceaux.push(pastille("e", "nn-chip-danger", tn(echecs, "{n} échec", "{n} échecs"), "echecs"));
+  if (aRefaire) morceaux.push(pastille("r", "nn-chip-warning", tn(aRefaire, "{n} à refaire", "{n} à refaire"), "a-faire"));
+  if (prets) morceaux.push(pastille("p", "", destination ? tn(prets, "{n} déjà prêt pour {nom}", "{n} déjà prêts pour {nom}", { nom: destination.nom })
+    : tn(prets, "{n} déjà prêt", "{n} déjà prêts"), "autres"));
+  if (inutiles) morceaux.push(pastille("i", "", destination
+    ? tn(inutiles, "{n} fichier pas utile pour {nom}", "{n} fichiers pas utiles pour {nom}", { nom: destination.nom })
+    : tn(inutiles, "{n} fichier qui ne se convertit pas en {format}", "{n} fichiers qui ne se convertissent pas en {format}",
+      { format: cibleAutre?.libelle ?? t("ce format") }), "autres"));
+  if (nonPris) morceaux.push(pastille("n", "", tn(nonPris, "{n} format non pris en charge", "{n} formats non pris en charge"), "autres"));
   return morceaux.length ? <p aria-live="polite" className="m-0 flex flex-wrap gap-1.5">{morceaux}</p> : null;
 };
 
@@ -703,15 +707,15 @@ const Depot: React.FC<{ accept: string; compact: boolean; aide: string; onFichie
       <span className={`text-accent ${compact ? "" : "rounded-full bg-accent-soft p-3"}`}><IconeDepot /></span>
       <div className={`flex flex-col gap-1 ${compact ? "flex-1" : ""}`}>
         <span className="text-sm font-medium text-ink">
-          {tactile ? (compact ? "Ajoutez d'autres fichiers" : "Ajoutez vos fichiers")
-            : compact ? "Déposez d'autres fichiers ici" : "Glissez vos fichiers ici"}
+          {tactile ? (compact ? t("Ajoutez d'autres fichiers") : t("Ajoutez vos fichiers"))
+            : compact ? t("Déposez d'autres fichiers ici") : t("Glissez vos fichiers ici")}
         </span>
         {!compact && (
           <span className="text-[13px] text-ink-muted">{aide}</span>
         )}
       </div>
       <button type="button" className="nn-btn nn-btn-secondary" onClick={() => champ.current?.click()}>
-        Choisir des fichiers
+        {t("Choisir des fichiers")}
       </button>
       <input ref={champ} type="file" multiple accept={accept} className="hidden"
         onChange={(e) => { if (e.target.files) onFichiers(e.target.files); e.target.value = ""; }} />
@@ -731,17 +735,17 @@ const LigneFichier: React.FC<{
   const pourQui = destination ? destination.nom : null;
 
   let statut: React.ReactNode;
-  if (plan.type === "analyse") statut = <span className="text-ink-muted">Analyse…</span>;
+  if (plan.type === "analyse") statut = <span className="text-ink-muted">{t("Analyse…")}</span>;
   else if (entree.erreurAnalyse) statut = <span className="text-danger-text">{entree.erreurAnalyse}</span>;
-  else if (plan.type === "non-pris") statut = <span className="text-warning-text">Format non pris en charge</span>;
-  else if (plan.type === "pret") statut = <span className="nn-chip">Déjà prêt pour {pourQui} : gardé tel quel</span>;
-  else if (plan.type === "ignore") statut = <span className="text-ink-subtle">Ne sera pas converti</span>;
-  else if (plan.type === "inutilisable") statut = <span className="text-ink-subtle">{pourQui ? `Pas utile pour ${pourQui} : choisissez une conversion` : "Ne se convertit pas dans ce format"}</span>;
-  else if (etat.etape === "en-cours") statut = <span className="text-accent">Conversion en {plan.cible.libelle}…</span>;
-  else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">Choisissez d'abord le modèle</span>;
-  else if (perime) statut = <span className="nn-chip nn-chip-warning">Réglages modifiés : à refaire</span>;
-  else if (etat.etape === "ok") statut = <span className="nn-chip nn-chip-success">Converti en {plan.cible.libelle}</span>;
-  else if (etat.etape === "erreur") statut = <span className="nn-chip nn-chip-danger">Échec</span>;
+  else if (plan.type === "non-pris") statut = <span className="text-warning-text">{t("Format non pris en charge")}</span>;
+  else if (plan.type === "pret") statut = <span className="nn-chip">{t("Déjà prêt pour {nom} : gardé tel quel", { nom: pourQui ?? "" })}</span>;
+  else if (plan.type === "ignore") statut = <span className="text-ink-subtle">{t("Ne sera pas converti")}</span>;
+  else if (plan.type === "inutilisable") statut = <span className="text-ink-subtle">{pourQui ? t("Pas utile pour {nom} : choisissez une conversion", { nom: pourQui }) : t("Ne se convertit pas dans ce format")}</span>;
+  else if (etat.etape === "en-cours") statut = <span className="text-accent">{t("Conversion en {format}…", { format: plan.cible.libelle })}</span>;
+  else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">{t("Choisissez d'abord le modèle")}</span>;
+  else if (perime) statut = <span className="nn-chip nn-chip-warning">{t("Réglages modifiés : à refaire")}</span>;
+  else if (etat.etape === "ok") statut = <span className="nn-chip nn-chip-success">{t("Converti en {format}", { format: plan.cible.libelle })}</span>;
+  else if (etat.etape === "erreur") statut = <span className="nn-chip nn-chip-danger">{t("Échec")}</span>;
   else statut = <span className="text-ink-body">→ {plan.cible.libelle} <span className="font-mono text-ink-subtle">{plan.cible.extension}</span></span>;
 
   const automatique = entree.choix === "auto";
@@ -757,16 +761,16 @@ const LigneFichier: React.FC<{
         </div>
         {cibles && cibles.length > 0 && !sansChoix && (
           <select className="nn-input w-auto max-w-[220px] py-1 text-[13px]" value={automatique ? "auto" : entree.choix} disabled={desactive}
-            aria-label={`Conversion de ${fichier.name}`} onChange={(e) => onChoix(e.target.value)}>
-            <option value="auto">{pourQui ? `Automatique pour ${pourQui}` : "Format choisi à l’étape 1"}</option>
+            aria-label={t("Conversion de {nom}", { nom: fichier.name })} onChange={(e) => onChoix(e.target.value)}>
+            <option value="auto">{pourQui ? t("Automatique pour {nom}", { nom: pourQui }) : t("Format choisi à l’étape 1")}</option>
             {cibles.map((id) => parId.get(id)).filter(Boolean).map((c) => (
               <option key={c!.id} value={c!.id}>{c!.libelle} ({c!.extension})</option>
             ))}
-            <option value="ignorer">Ne pas convertir</option>
+            <option value="ignorer">{t("Ne pas convertir")}</option>
           </select>
         )}
         <button type="button" className="nn-icon-btn" onClick={onRetirer} disabled={desactive}
-          aria-label={`Retirer ${fichier.name}`} title="Retirer">
+          aria-label={t("Retirer {nom}", { nom: fichier.name })} title={t("Retirer")}>
           <IconeCroix />
         </button>
       </div>
@@ -780,11 +784,11 @@ const LigneFichier: React.FC<{
 /** Où va chaque partie du document : proposé d'après les titres, modifiable avant la conversion. */
 const RangementFichier: React.FC<{ rangement: EtatRangement; desactive: boolean; onPlace: (partie: number, place: Place) => void }> = ({ rangement, desactive, onPlace }) => {
   const [ouvert, setOuvert] = React.useState(true);
-  if (rangement.etape === "lecture") return <p className="m-0 text-[13px] text-ink-muted">Lecture des sections…</p>;
+  if (rangement.etape === "lecture") return <p className="m-0 text-[13px] text-ink-muted">{t("Lecture des sections…")}</p>;
   if (rangement.etape === "erreur") return <ErreurFichier message={rangement.message} technique={null} />;
   const { sections, parties, plan } = rangement.donnees;
   if (!sections.length) {
-    return <p className="m-0 text-[13px] text-warning-text">Le modèle n'a pas de sections (titres ou sections PowerPoint) : rien ne sera rangé.</p>;
+    return <p className="m-0 text-[13px] text-warning-text">{t("Le modèle n'a pas de sections (titres ou sections PowerPoint) : rien ne sera rangé.")}</p>;
   }
   // Section effective de chaque partie (« avec la partie au-dessus » prend celle d'avant)
   const effectives: (number | null)[] = [];
@@ -794,18 +798,18 @@ const RangementFichier: React.FC<{ rangement: EtatRangement; desactive: boolean;
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-3">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <span className="text-ink-body">{pluriel(rangees, "partie rangée", "parties rangées")} sur {parties.length}</span>
-        {rangees < parties.length && <span className="nn-chip nn-chip-warning">{pluriel(parties.length - rangees, "laissée de côté", "laissées de côté")}</span>}
+        <span className="text-ink-body">{tn(rangees, "{n} partie rangée sur {total}", "{n} parties rangées sur {total}", { total: parties.length })}</span>
+        {rangees < parties.length && <span className="nn-chip nn-chip-warning">{tn(parties.length - rangees, "{n} laissée de côté", "{n} laissées de côté")}</span>}
         <button type="button" className="text-accent underline-offset-2 hover:underline" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
-          {ouvert ? "Masquer le rangement" : "Vérifier le rangement"}
+          {ouvert ? t("Masquer le rangement") : t("Vérifier le rangement")}
         </button>
       </div>
       {ouvert && (
         <table className="w-full border-collapse text-left text-[13px]">
           <thead>
             <tr className="text-ink-muted">
-              <th scope="col" className="py-1 pr-3 font-medium">Partie du document</th>
-              <th scope="col" className="py-1 font-medium">Va dans</th>
+              <th scope="col" className="py-1 pr-3 font-medium">{t("Partie du document")}</th>
+              <th scope="col" className="py-1 font-medium">{t("Va dans")}</th>
             </tr>
           </thead>
           <tbody>
@@ -817,11 +821,11 @@ const RangementFichier: React.FC<{ rangement: EtatRangement; desactive: boolean;
                 </th>
                 <td className="py-1.5">
                   <select className="nn-input w-full max-w-[260px] py-1 text-[13px]" value={valeur(plan[i])} disabled={desactive}
-                    aria-label={`Section pour « ${partie.titre} »`}
+                    aria-label={t("Section pour « {titre} »", { titre: partie.titre })}
                     onChange={(e) => onPlace(i, e.target.value === "ignorer" ? null : e.target.value === "suite" ? "suite" : Number(e.target.value))}>
                     {sections.map((s, j) => <option key={j} value={j}>{"\u00a0".repeat((Math.min(s.niveau, 4) - 1) * 2)}{s.titre}</option>)}
-                    <option value="suite" disabled={i === 0}>Avec la partie au-dessus</option>
-                    <option value="ignorer">Laisser de côté</option>
+                    <option value="suite" disabled={i === 0}>{t("Avec la partie au-dessus")}</option>
+                    <option value="ignorer">{t("Laisser de côté")}</option>
                   </select>
                 </td>
               </tr>
@@ -840,7 +844,7 @@ const ErreurFichier: React.FC<{ message: string; technique: string | null }> = (
       <span>{message}</span>
       {technique && (
         <details className="text-[13px]">
-          <summary className="cursor-pointer select-none">Détails techniques</summary>
+          <summary className="cursor-pointer select-none">{t("Détails techniques")}</summary>
           <code className="mt-1 block whitespace-pre-wrap break-words font-mono text-[12px]">{technique}</code>
         </details>
       )}
@@ -856,14 +860,14 @@ const Sortie: React.FC<{ resultat: Resultat; perime: boolean }> = ({ resultat, p
   const remarques = resultat.avertissements.length;
   return (
     <div className={`flex flex-col gap-2 border-t border-line pt-3 ${perime ? "opacity-80" : ""}`}>
-      {perime && <span className="text-[12px] font-medium uppercase tracking-wide text-ink-subtle">Résultat précédent</span>}
+      {perime && <span className="text-[12px] font-medium uppercase tracking-wide text-ink-subtle">{t("Résultat précédent")}</span>}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {resultat.fichiers.map((f: FichierConverti) => (
           <li key={f.nom} className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink-body" title={f.nom}>{f.nom}</span>
             <span className="text-[13px] text-ink-subtle">{taille(f.taille)}</span>
             <button type="button" className="nn-btn nn-btn-soft" onClick={() => telecharger(f)}>
-              <IconeTelecharger /> Télécharger
+              <IconeTelecharger /> {t("Télécharger")}
             </button>
           </li>
         ))}
@@ -871,9 +875,9 @@ const Sortie: React.FC<{ resultat: Resultat; perime: boolean }> = ({ resultat, p
       {replie && (resultat.rapport.length > 0 || resultat.avertissements.length > 0 || aUnApercu(resultat)) && (
         <div>
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" onClick={() => setDetail(true)}>
-            Voir le détail
+            {t("Voir le détail")}
           </button>
-          {remarques > 0 && <span className="nn-chip nn-chip-warning ml-2">{pluriel(remarques, "remarque", "remarques")}</span>}
+          {remarques > 0 && <span className="nn-chip nn-chip-warning ml-2">{tn(remarques, "{n} remarque", "{n} remarques")}</span>}
         </div>
       )}
       {!replie && resultat.rapport.length > 0 && (
@@ -894,7 +898,7 @@ const Sortie: React.FC<{ resultat: Resultat; perime: boolean }> = ({ resultat, p
       {!replie && aUnApercu(resultat) && (
         <div>
           <button type="button" className="text-sm text-accent underline-offset-2 hover:underline" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
-            {ouvert ? "Masquer l'aperçu" : "Voir l'aperçu"}
+            {ouvert ? t("Masquer l'aperçu") : t("Voir l'aperçu")}
           </button>
           {ouvert && <Apercu resultat={resultat} />}
         </div>

@@ -1,4 +1,9 @@
-/* Appels au serveur local (même origine : jamais d'appel vers un autre site). */
+/* Appels au serveur local (même origine : jamais d'appel vers un autre site), dans la langue de l'interface. */
+import { langueCourante, t } from "./i18n";
+
+/** fetch, avec la langue de l'interface : le serveur répond en français ou en anglais. */
+const appeler = (url: string, init: RequestInit = {}): Promise<Response> =>
+  fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), "Accept-Language": langueCourante() } });
 
 export interface Choix {
   valeur: string;
@@ -82,12 +87,12 @@ async function lire<T>(reponse: Response, repli: string): Promise<T> {
 }
 
 export const chargerCatalogue = async (): Promise<Catalogue> =>
-  lire<Catalogue>(await fetch("/api/conversions"), "Catalogue des conversions indisponible.");
+  lire<Catalogue>(await appeler("/api/conversions"), t("Catalogue des conversions indisponible."));
 
 export async function analyser(fichier: File): Promise<string[]> {
   const corps = new FormData();
   corps.append("fichier", fichier);
-  const r = await lire<{ cibles: string[] }>(await fetch("/api/analyser", { method: "POST", body: corps }), "Analyse impossible.");
+  const r = await lire<{ cibles: string[] }>(await appeler("/api/analyser", { method: "POST", body: corps }), t("Analyse impossible."));
   return r.cibles;
 }
 
@@ -111,7 +116,7 @@ export async function sectionsDe(fichier: File, cible: string, modele: File): Pr
   corps.append("fichier", fichier);
   corps.append("cible", cible);
   corps.append("modele", modele);
-  return lire<Rangement>(await fetch("/api/sections", { method: "POST", body: corps }), `Sections illisibles pour ${fichier.name}.`);
+  return lire<Rangement>(await appeler("/api/sections", { method: "POST", body: corps }), t("Sections illisibles pour {nom}.", { nom: fichier.name }));
 }
 
 export async function convertir(fichier: File, cible: string, options: Valeurs, modele: File | null = null,
@@ -122,7 +127,7 @@ export async function convertir(fichier: File, cible: string, options: Valeurs, 
   corps.append("options", JSON.stringify(options));
   if (modele) corps.append("modele", modele);
   if (plan) corps.append("plan", JSON.stringify(plan));
-  return lire<Resultat>(await fetch("/api/convertir", { method: "POST", body: corps }), `Conversion impossible de ${fichier.name}.`);
+  return lire<Resultat>(await appeler("/api/convertir", { method: "POST", body: corps }), t("Conversion impossible de {nom}.", { nom: fichier.name }));
 }
 
 function enregistrer(blob: Blob, nom: string): void {
@@ -146,12 +151,12 @@ export function blobDe(f: FichierConverti): Blob {
 export const telecharger = (f: FichierConverti): void => enregistrer(blobDe(f), f.nom);
 
 export async function telechargerTout(fichiers: FichierConverti[], nom = "conversions.zip"): Promise<void> {
-  const r = await fetch("/api/archive", {
+  const r = await appeler("/api/archive", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fichiers: fichiers.map((f) => ({ nom: f.nom, base64: f.base64 })) }),
   });
-  if (!r.ok) throw new Error("Archive impossible.");
+  if (!r.ok) throw new Error(t("Archive impossible."));
   enregistrer(await r.blob(), nom);
 }
 
@@ -160,8 +165,13 @@ export const extensionDe = (nom: string): string => {
   return i > 0 ? nom.slice(i).toLowerCase() : "";
 };
 
-export const taille = (octets: number): string =>
-  octets < 1024 ? `${octets} o` : octets < 1024 * 1024 ? `${Math.round(octets / 1024)} Ko` : `${(octets / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`;
+export const taille = (octets: number): string => {
+  const en = langueCourante() === "en";
+  if (octets < 1024) return `${octets} ${en ? "B" : "o"}`;
+  if (octets < 1024 * 1024) return `${Math.round(octets / 1024)} ${en ? "KB" : "Ko"}`;
+  const mo = (octets / 1024 / 1024).toFixed(1);
+  return en ? `${mo} MB` : `${mo.replace(".", ",")} Mo`;
+};
 
 /** Un fichier déposé, tel quel, au format des fichiers convertis (pour l'archive). */
 export async function fichierTelQuel(fichier: File): Promise<FichierConverti> {

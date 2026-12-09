@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import securite
+from traduction import langue, titre, traduire
 from app_info import APP_ID, APP_NAME, VERSION, dossier_interface
 from conversions import CIBLES, DESTINATIONS, PAR_ID, TOUTES_LES_SOURCES, ConversionError, cibles_pour, diagnostic, verifier_modele
 
@@ -42,8 +43,14 @@ class ErreurConversion(Exception):
 
 
 @app.exception_handler(ErreurConversion)
-def _erreur_conversion(_: Request, exc: ErreurConversion) -> JSONResponse:
-    return JSONResponse({"detail": exc.message, "technique": exc.technique}, status_code=422)
+def _erreur_conversion(requete: Request, exc: ErreurConversion) -> JSONResponse:
+    return JSONResponse({"detail": traduire(exc.message, langue(requete)), "technique": exc.technique}, status_code=422)
+
+
+@app.exception_handler(HTTPException)
+def _erreur_http(requete: Request, exc: HTTPException) -> JSONResponse:
+    detail = traduire(exc.detail, langue(requete)) if isinstance(exc.detail, str) else exc.detail
+    return JSONResponse({"detail": detail}, status_code=exc.status_code, headers=exc.headers)
 
 
 @app.get("/health")
@@ -55,18 +62,23 @@ def sante() -> dict[str, str]:
 # --- Catalogue ----------------------------------------------------------------------------------------------
 
 @app.get("/api/conversions")
-def conversions() -> dict[str, object]:
-    """Les formats d'arrivée, leurs formats de départ et leurs options."""
+def conversions(requete: Request) -> dict[str, object]:
+    """Les formats d'arrivée, leurs formats de départ et leurs options, dans la langue demandée."""
+    lang = langue(requete)
+
+    def t(texte: str) -> str:
+        return traduire(texte, lang)
+
     return {
         "sources": sorted(TOUTES_LES_SOURCES),
         "taille_max": TAILLE_MAX,
         "cibles": [
             {
-                "id": c.id, "libelle": c.libelle, "extension": c.extension, "famille": c.famille,
-                "description": c.description, "pour": list(c.pour), "sources": sorted(c.sources),
+                "id": c.id, "libelle": t(c.libelle), "extension": c.extension, "famille": t(c.famille),
+                "description": t(c.description), "pour": list(c.pour), "sources": sorted(c.sources),
                 "options": [
-                    {"id": o.id, "libelle": o.libelle, "type": o.type, "defaut": o.defaut, "aide": o.aide,
-                     "choix": [{"valeur": ch.valeur, "libelle": ch.libelle} for ch in o.choix], "accepte": list(o.accepte),
+                    {"id": o.id, "libelle": t(o.libelle), "type": o.type, "defaut": o.defaut, "aide": t(o.aide),
+                     "choix": [{"valeur": ch.valeur, "libelle": t(ch.libelle)} for ch in o.choix], "accepte": list(o.accepte),
                      "masque_si": o.masque_si or None}
                     for o in c.options
                 ],
@@ -74,7 +86,7 @@ def conversions() -> dict[str, object]:
             for c in CIBLES
         ],
         "destinations": [
-            {"id": d.id, "nom": d.nom, "bouton": d.bouton or d.nom, "description": d.description,
+            {"id": d.id, "nom": t(d.nom), "bouton": t(d.bouton or d.nom), "description": t(d.description),
              "preferences": list(d.preferences), "tel_quel": sorted(d.tel_quel)}
             for d in DESTINATIONS
         ],
@@ -131,7 +143,7 @@ async def _modele(choisie, modele: UploadFile | None, lues: dict) -> None:
 
 
 @app.post("/api/sections")
-async def sections(fichier: UploadFile = File(...), cible: str = Form(...), modele: UploadFile | None = File(None)) -> dict[str, object]:
+async def sections(requete: Request, fichier: UploadFile = File(...), cible: str = Form(...), modele: UploadFile | None = File(None)) -> dict[str, object]:
     """Mise au modèle rangée par sections : les sections du modèle, les parties du document et le plan proposé."""
     nom = fichier.filename or "document"
     extension = _extension(nom)
@@ -150,12 +162,13 @@ async def sections(fichier: UploadFile = File(...), cible: str = Form(...), mode
         journal.exception("Sections %s impossibles", extension)
         raise ErreurConversion(diagnostic(contenu, extension) or "Ce fichier n'a pas pu être lu : il est peut-être abîmé.",
                                f"{type(exc).__name__} : {exc}") from exc
-    return {"sections": [{"titre": t.titre, "niveau": t.niveau} for t in sections_modele],
-            "parties": [{"titre": t.titre, "niveau": t.niveau} for t in parties], "plan": plan}
+    lang = langue(requete)
+    return {"sections": [{"titre": titre(t.titre, lang), "niveau": t.niveau} for t in sections_modele],
+            "parties": [{"titre": titre(t.titre, lang), "niveau": t.niveau} for t in parties], "plan": plan}
 
 
 @app.post("/api/convertir")
-async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), options: str = Form("{}"),
+async def convertir(requete: Request, fichier: UploadFile = File(...), cible: str = Form(...), options: str = Form("{}"),
                     modele: UploadFile | None = File(None), plan: str | None = Form(None)) -> dict[str, object]:
     nom = fichier.filename or "document"
     extension = _extension(nom)
@@ -191,8 +204,8 @@ async def convertir(fichier: UploadFile = File(...), cible: str = Form(...), opt
              "base64": base64.b64encode(d).decode("ascii")}
             for n, d in resultat.fichiers
         ],
-        "rapport": resultat.rapport,
-        "avertissements": resultat.avertissements,
+        "rapport": [traduire(r, langue(requete)) for r in resultat.rapport],
+        "avertissements": [traduire(a, langue(requete)) for a in resultat.avertissements],
         "apercu": apercu[:APERCU_MAX] if apercu else None,
         "apercu_tronque": bool(apercu and len(apercu) > APERCU_MAX),
     }

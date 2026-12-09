@@ -4,6 +4,10 @@
 
 ### Ajouté
 
+- L'app en anglais : bouton FR / EN dans l'en-tête (au départ, la langue du navigateur), choix retenu sur le poste.
+  Interface, noms des conversions et options, messages d'erreur et comptes rendus sont traduits ; les fichiers
+  produits restent tels quels.
+
 - Word et PowerPoint mis au modèle (famille « Modèles ») : déposez des documents Word ou des présentations, choisissez
   un modèle (`.dotx`/`.docx` ou `.potx`/`.pptx`) dans les options, et leur contenu est remis dans les styles, en-têtes,
   masques, dispositions et thème du modèle. Titres, listes, tableaux, images, notes suivent ; ce qui ne peut pas

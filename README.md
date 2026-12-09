@@ -12,6 +12,9 @@ résultats s'affichent en aperçu (Markdown rendu avec ses schémas Mermaid, Flo
 et l'app retient vos réglages d'une fois sur l'autre (dans le navigateur de ce poste). **Mettre au modèle** : choisissez
 vos modèles Word et PowerPoint (retenus eux aussi), déposez les documents, récupérez-les remis dans le modèle.
 
+L'app est en **français et en anglais** : la langue du navigateur au premier lancement (français, sinon anglais),
+puis le bouton FR / EN de l'en-tête, retenu sur ce poste.
+
 Pour ajouter une app de destination : une `Destination` dans `backend/conversions/__init__.py` (conversions
 préférées, extensions déjà lisibles telles quelles).
 
@@ -108,6 +111,22 @@ Repris de SpecGen (`backend/markdown_converter.py`) : MarkItDown pour Word, PDF,
 détection de type par IA, qui alourdirait l'exe), openpyxl pour Excel, conversion maison des schémas draw.io (graphe
 Mermaid + liste des relations) et des projets Mapline. Ajouts : CSV et Arborescences Mapline.
 
+## Langues (français, anglais)
+
+Le français est la langue de référence ; l'anglais s'ajoute à deux endroits :
+
+- **Interface** : chaque texte passe par `t("texte français")` (ou `tn(n, "singulier", "pluriel")`) de
+  `frontend/src/i18n.ts`, et sa traduction va dans `frontend/src/en.json` (le texte français est la clé, `{nom}` une
+  variable).
+- **Serveur** : l'interface envoie sa langue (`Accept-Language`) ; `backend/traduction.py` traduit à la sortie le
+  catalogue, les erreurs, les comptes rendus et les titres de parties. Les conversions écrivent toujours en français
+  (certaines sont partagées avec SpecGen et Mapline) : un texte fixe va dans `TEXTES`, un message avec des nombres ou
+  des noms dans `MOTIFS`. Les noms cités entre « » (pages, styles, sections) ne sont pas traduits, ni le contenu des
+  fichiers produits.
+
+`tests/test_traduction.py` vérifie que tout le catalogue et toute l'interface sont traduits, et que des conversions
+réelles en anglais ne laissent pas de français. Un texte ajouté sans sa traduction fait échouer les tests.
+
 ## Lancer et développer
 
 Prérequis : Python 3.11 ou plus, Node.js 20 ou plus.
@@ -156,10 +175,11 @@ Publier : notez les changements dans `CHANGELOG.md` (« Non publié »), puis un
 |---|---|
 | `backend/app_info.py` | Identité de l'app (id, nom, programme, port). |
 | `backend/launcher.py` | Point d'entrée de l'exe : contrat de Studio Dock. |
-| `backend/main.py` | Serveur : `/health`, `/api/conversions`, `/api/analyser`, `/api/convertir`, `/api/archive`, interface. |
+| `backend/main.py` | Serveur : `/health`, `/api/conversions`, `/api/analyser`, `/api/sections`, `/api/convertir`, `/api/archive`, interface. |
 | `backend/securite.py` | Protection de l'API locale (voir SECURITY.md). |
+| `backend/traduction.py` | Version anglaise de ce que renvoie le serveur. |
 | `backend/conversions/` | Le catalogue et les conversions. |
-| `frontend/` | Interface React + Tailwind avec Night Navy. |
+| `frontend/` | Interface React + Tailwind avec Night Navy (textes anglais : `src/en.json`). |
 | `catalogue/converthub.json` | Fiche de l'app pour le catalogue de Studio Dock. |
 | `icone/` | Icône de l'app (SVG, petite version, `.ico`, `.icns`). |
 | `app.spec`, `build_exe.bat`, `build_exe_mac.sh` | Fabrication de l'exe. |

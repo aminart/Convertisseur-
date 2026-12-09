@@ -1,7 +1,8 @@
 import React from "react";
 import { Catalogue, Cible } from "./api";
+import { t } from "./i18n";
 
-/** Types de fichiers sous leur nom courant (une extension n'est pas parlante pour tout le monde). */
+/** Types de fichiers sous leur nom courant (une extension n'est pas parlante pour tout le monde), traduits à l'affichage. */
 const TYPES: { nom: string; extensions: string[] }[] = [
   { nom: "Word", extensions: [".docx"] },
   { nom: "PDF", extensions: [".pdf"] },
@@ -28,7 +29,7 @@ const sansPoint = (extensions: string[]) => extensions.map((e) => e.replace(".",
 
 /** « Word, PDF, PowerPoint… », les extensions exactes en info-bulle. */
 const Depuis: React.FC<{ extensions: string[] }> = ({ extensions }) => (
-  <span title={`Extensions : ${sansPoint(extensions)}`}>{typesDe(extensions).map((t) => t.nom).join(", ")}</span>
+  <span title={t("Extensions : {liste}", { liste: sansPoint(extensions) })}>{typesDe(extensions).map((x) => t(x.nom)).join(", ")}</span>
 );
 
 const DRAWIO_SEULEMENT = (ext: string, c: Cible) => [".png", ".svg"].includes(ext) && !["png", "jpeg", "webp"].includes(c.id);
@@ -36,26 +37,26 @@ const DRAWIO_SEULEMENT = (ext: string, c: Cible) => [".png", ".svg"].includes(ex
 /** Toutes les conversions : par type de fichier de départ, et par famille. */
 export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
   const familles = [...new Set(catalogue.cibles.map((c) => c.famille))];
-    const types = typesDe(catalogue.sources);
+  const types = typesDe(catalogue.sources);
   const [type, setType] = React.useState("");
-  const choisi = types.find((t) => t.nom === type) ?? null;
+  const choisi = types.find((x) => x.nom === type) ?? null;
 
   return (
     <>
       <div className="nn-page-head">
         <div>
-          <h1 className="nn-page-title">Formats</h1>
-          <p className="nn-page-subtitle">Ce que ConvertHub sait faire.</p>
+          <h1 className="nn-page-title">{t("Formats")}</h1>
+          <p className="nn-page-subtitle">{t("Ce que ConvertHub sait faire.")}</p>
         </div>
       </div>
 
       <section aria-labelledby="titre-chercher" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
-        <h2 id="titre-chercher" className="m-0 text-[17px] font-bold text-ink">Que faire de mon fichier ?</h2>
+        <h2 id="titre-chercher" className="m-0 text-[17px] font-bold text-ink">{t("Que faire de mon fichier ?")}</h2>
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="type-depart" className="text-sm font-medium text-ink">J'ai un fichier…</label>
+          <label htmlFor="type-depart" className="text-sm font-medium text-ink">{t("J'ai un fichier…")}</label>
           <select id="type-depart" className="nn-input max-w-sm" value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">Choisir le type de fichier</option>
-            {types.map((t) => <option key={t.nom} value={t.nom}>{t.nom} ({sansPoint(t.extensions)})</option>)}
+            <option value="">{t("Choisir le type de fichier")}</option>
+            {types.map((x) => <option key={x.nom} value={x.nom}>{t(x.nom)} ({sansPoint(x.extensions)})</option>)}
           </select>
         </div>
         {choisi && <Possibilites type={choisi} catalogue={catalogue} />}
@@ -69,9 +70,9 @@ export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
               <colgroup><col className="w-[28%]" /><col /><col className="w-[24%]" /></colgroup>
               <thead>
                 <tr className="border-b border-line text-[13px] text-ink-muted">
-                  <th scope="col" className="px-5 py-3 font-medium">Vers</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Depuis</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Pour</th>
+                  <th scope="col" className="px-5 py-3 font-medium">{t("Vers")}</th>
+                  <th scope="col" className="px-5 py-3 font-medium">{t("Depuis")}</th>
+                  <th scope="col" className="px-5 py-3 font-medium">{t("Pour")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -89,7 +90,7 @@ export const Formats: React.FC<{ catalogue: Catalogue }> = ({ catalogue }) => {
           </div>
         </section>
       ))}
-      <p className="m-0 text-[13px] text-ink-muted">PNG et SVG vers Markdown, Mapline, draw.io, Word ou HTML : seulement s'ils contiennent un schéma draw.io.</p>
+      <p className="m-0 text-[13px] text-ink-muted">{t("PNG et SVG vers Markdown, Mapline, draw.io, Word ou HTML : seulement s'ils contiennent un schéma draw.io.")}</p>
     </>
   );
 };
@@ -102,12 +103,12 @@ const Possibilites: React.FC<{ type: { nom: string; extensions: string[] }; cata
     <div aria-live="polite" className="flex flex-col gap-3">
       {lisent.length > 0 && (
         <p className="m-0 text-sm text-ink-body">
-          Déjà lisible par <span className="font-medium text-ink">{lisent.map((d) => d.bouton || d.nom).join(", ")}</span>.
+          {t("Déjà lisible par")} <span className="font-medium text-ink">{lisent.map((d) => d.bouton || d.nom).join(", ")}</span>.
         </p>
       )}
       {cibles.length ? (
         <>
-          <p className="m-0 text-sm text-ink-body">Peut devenir :</p>
+          <p className="m-0 text-sm text-ink-body">{t("Peut devenir :")}</p>
           <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
             {cibles.map((c) => (
               <li key={c.id} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" title={c.description}>
@@ -117,11 +118,11 @@ const Possibilites: React.FC<{ type: { nom: string; extensions: string[] }; cata
             ))}
           </ul>
           {cibles.some((c) => type.extensions.some((e) => DRAWIO_SEULEMENT(e, c))) && (
-            <p className="m-0 text-[13px] text-ink-muted">* si l'image contient un schéma draw.io.</p>
+            <p className="m-0 text-[13px] text-ink-muted">{t("* si l'image contient un schéma draw.io.")}</p>
           )}
         </>
       ) : (
-        <p className="m-0 text-sm text-ink-muted">Aucune conversion pour ce type de fichier.</p>
+        <p className="m-0 text-sm text-ink-muted">{t("Aucune conversion pour ce type de fichier.")}</p>
       )}
     </div>
   );

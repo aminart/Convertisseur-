@@ -27,6 +27,8 @@ Studio Dock » ; design system : Night Navy.
   Une correction faite ici est à reporter là-bas (et inversement), en gardant les mêmes règles et messages.
 - Sécurité : `backend/securite.py` (hôte local, même origine, en-têtes) ; tests avec
   `TestClient(app, base_url="http://127.0.0.1")`. Voir SECURITY.md.
+- Deux langues : tout texte affiché existe en français et en anglais (interface : `t()` + `frontend/src/en.json` ;
+  serveur : `backend/traduction.py`). `tests/test_traduction.py` le vérifie.
 - Interface : classes et jetons Night Navy, en-tête `nn-appbar`, titre `nn-page-head`. Seule l'icône a sa couleur.
 
 ## PR
