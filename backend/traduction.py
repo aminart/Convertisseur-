@@ -49,6 +49,9 @@ TEXTES: dict[str, str] = {
     "Schéma draw.io": "draw.io diagram",
     "Les cartes d'expérience, Flows et Arborescences d'un projet Mapline en pages draw.io, ou le schéma caché dans une image exportée de draw.io.":
         "The experience maps, Flows and Sitemaps of a Mapline project as draw.io pages, or the diagram hidden in an image exported from draw.io.",
+    "Présentation PowerPoint": "PowerPoint presentation",
+    "Une diapositive par titre du document (16:9), avec ses paragraphes, listes et tableaux, à reprendre dans PowerPoint.":
+        "One slide per heading of the document (16:9), with its paragraphs, lists and tables, to rework in PowerPoint.",
     "Document Word": "Word document",
     "Un document Word mis en forme (titres, listes, tableaux), à partager ou à reprendre.":
         "A formatted Word document (headings, lists, tables), to share or edit.",
@@ -242,6 +245,8 @@ MOTIFS: list[tuple[str, Remplacement]] = [
     (rf"Le modèle {_Q} n'est pas un modèle ou une présentation PowerPoint \(\.potx ou \.pptx\)\.",
      lambda m: f"The template {m[1]} isn't a PowerPoint template or presentation (.potx or .pptx)."),
     # Mise au modèle : comptes rendus Word
+    (r"(\d+) diapositive\(s\) : une couverture, puis une par titre du document ; les tableaux ont la leur\.",
+     lambda m: f"{_n(m[1], 'slide')}: a cover, then one per heading of the document; tables get their own."),
     (r"Document sans styles : (\d+) titre\(s\) et (\d+) élément\(s\) de liste reconnus \(gras, taille, puces tapées\), "
      r"mis dans les styles du modèle\.",
      lambda m: f"Document without styles: {_n(m[1], 'heading')} and {_n(m[2], 'list item')} recognised (bold, size, typed "

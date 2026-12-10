@@ -37,6 +37,15 @@ function vueDe(complet: Catalogue, section: Section): Catalogue {
   return { ...complet, cibles, destinations, sources };
 }
 
+/** Mettre au modèle : la vue réduite au seul type choisi (Word ou PowerPoint). */
+function seulement(vue: Catalogue, id: string): Catalogue {
+  const cibles = vue.cibles.filter((c) => c.id === id);
+  return { ...vue, cibles, destinations: vue.destinations.map((d) => ({ ...d, preferences: d.preferences.filter((p) => p === id) })) };
+}
+
+/** « Word » ou « PowerPoint », d'après le format du document. */
+const typeDe = (c: Cible) => (c.extension === ".pptx" ? "PowerPoint" : "Word");
+
 type Etat =
   | { etape: "attente" }
   | { etape: "en-cours" }
@@ -110,9 +119,13 @@ const signatureDe = (cible: Cible, options: Record<string, Valeurs>, modeles: Re
 
 export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = ({ catalogue: complet, section }) => {
   const modele = section === "modele";
-  const catalogue = React.useMemo(() => vueDe(complet, section), [complet, section]);
-  const px = modele ? "modele-" : ""; // les deux sections restent montées : des id distincts
+  const vue = React.useMemo(() => vueDe(complet, section), [complet, section]);
   const retenus = React.useMemo(lireReglages, []);
+  // Mettre au modèle : Word ou PowerPoint, un seul à la fois
+  const [typeModele, setTypeModele] = React.useState<string>(() =>
+    vue.cibles.some((c) => c.id === retenus.typeModele) ? retenus.typeModele! : vue.cibles[0]?.id ?? "");
+  const catalogue = React.useMemo(() => (modele ? seulement(vue, typeModele) : vue), [vue, modele, typeModele]);
+  const px = modele ? "modele-" : ""; // les deux sections restent montées : des id distincts
   const [entrees, setEntrees] = React.useState<Entree[]>([]);
   const [destinationId, setDestinationId] = React.useState<string>(() => modele ? CHARTE :
     retenus.destination === AUTRE || catalogue.destinations.some((d) => d.id === retenus.destination)
@@ -126,7 +139,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   };
   const [cibleManuelle, setCibleManuelle] = React.useState<string | null>(() =>
     catalogue.cibles.some((c) => c.id === retenus.cibleManuelle) ? retenus.cibleManuelle! : null);
-  const [options, setOptions] = React.useState(() => optionsDepart(catalogue, retenus.options));
+  const [options, setOptions] = React.useState(() => optionsDepart(vue, retenus.options));
   // Modèles choisis pour cette session (un fichier ne se retient pas d'une visite à l'autre)
   const [modeles, setModeles] = React.useState<Record<string, File | null>>({});
   React.useEffect(() => {
@@ -175,8 +188,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const enCours = progression !== null;
 
   React.useEffect(() => {
-    enregistrerReglages(modele ? { options } : { destination: destinationId, derniereApp: derniereApp ?? "", cibleManuelle, options });
-  }, [modele, destinationId, derniereApp, cibleManuelle, options]);
+    enregistrerReglages(modele ? { options, typeModele } : { destination: destinationId, derniereApp: derniereApp ?? "", cibleManuelle, options });
+  }, [modele, destinationId, derniereApp, cibleManuelle, options, typeModele]);
 
   const parId = React.useMemo(() => new Map(catalogue.cibles.map((c) => [c.id, c])), [catalogue]);
   const destination: Destination | null = catalogue.destinations.find((d) => d.id === destinationId) ?? null;
@@ -189,14 +202,23 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
       cle: `f${++compteur}`, fichier, cibles: null, choix: "auto", etat: { etape: "attente" },
     }));
     if (!nouvelles.length) return;
+    // Mettre au modèle : rien que des documents de l'autre type, et aucun du type choisi déjà là → on bascule
+    if (modele) {
+      const typeDuFichier = (f: File) => vue.cibles.find((c) => c.sources.includes(extensionDe(f.name)))?.id;
+      const types = new Set(nouvelles.map((e) => typeDuFichier(e.fichier)));
+      const autre = [...types][0];
+      if (types.size === 1 && autre && autre !== typeModele && !entrees.some((e) => typeDuFichier(e.fichier) === typeModele)) {
+        setTypeModele(autre);
+      }
+    }
     setEntrees((liste) => [...liste, ...nouvelles]);
     for (const e of nouvelles) {
-      if (!catalogue.sources.includes(extensionDe(e.fichier.name))) {
+      if (!vue.sources.includes(extensionDe(e.fichier.name))) {
         modifier(e.cle, { cibles: [] });
         continue;
       }
       analyser(e.fichier)
-        .then((cibles) => modifier(e.cle, { cibles: cibles.filter((id) => catalogue.cibles.some((c) => c.id === id)) }))
+        .then((cibles) => modifier(e.cle, { cibles: cibles.filter((id) => vue.cibles.some((c) => c.id === id)) }))
         .catch((err) => modifier(e.cle, { cibles: [], erreurAnalyse: err instanceof Error ? err.message : String(err) }));
     }
   };
@@ -373,7 +395,8 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
   const actions = (
     <Actions libelle={libelleBouton} desactive={!aConvertir.length || enCours || analyseEnCours} onConvertir={lancer}
       progression={progression} archivable={archivable && !enCours} onArchiver={archiver}
-      nomArchive={destination && !modele ? t("Tout télécharger pour {nom} (.zip)", { nom: destination.nom }) : t("Tout télécharger (.zip)")} />
+      nomArchive={destination && !modele ? t("Tout télécharger pour {nom} (.zip)", { nom: destination.nom }) : t("Tout télécharger (.zip)")}
+      fichiers={modele ? fichiersConvertis : undefined} />
   );
 
   const filtrer = (f: Filtre) => {
@@ -402,14 +425,22 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
 
       {modele ? (
         <section aria-labelledby="titre-modeles" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
-          <Etape n={1} id="titre-modeles">{t("Vos modèles")}</Etape>
-          <div className="grid gap-6 md:grid-cols-2">
-            {catalogue.cibles.map((c) => (
-              <fieldset key={c.id} aria-label={c.libelle} className="m-0 flex min-w-0 flex-col gap-4 rounded-lg border border-line p-4" disabled={enCours}>
-                {champsOptions(c)}
-              </fieldset>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Etape n={1} id="titre-modeles">{t("Votre modèle")}</Etape>
+            <div className="nn-segmented h-9" role="group" aria-label={t("Type de document")}>
+              {vue.cibles.map((c) => (
+                <button key={c.id} type="button" className="px-4 text-sm" aria-pressed={c.id === typeModele} disabled={enCours}
+                  onClick={() => setTypeModele(c.id)}>
+                  {typeDe(c)}
+                </button>
+              ))}
+            </div>
           </div>
+          {catalogue.cibles.map((c) => (
+            <fieldset key={c.id} aria-label={c.libelle} className="m-0 flex min-w-0 max-w-2xl flex-col gap-4 p-0" disabled={enCours}>
+              {champsOptions(c)}
+            </fieldset>
+          ))}
         </section>
       ) : (
       <section aria-labelledby="titre-destination" className="nn-card flex flex-col gap-4 p-5 sm:p-6">
@@ -445,7 +476,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
             )}
           </div>
           <Depot accept={catalogue.sources.join(",")} compact={entrees.length > 0} onFichiers={ajouter}
-            aide={modele ? t("Word (.docx) et PowerPoint (.pptx)") : t("{n} Mo max par fichier", { n: Math.round(catalogue.taille_max / 1024 / 1024) })} />
+            aide={modele ? (catalogue.cibles[0]?.extension === ".pptx" ? t("PowerPoint (.pptx)") : t("Word (.docx)")) : t("{n} Mo max par fichier", { n: Math.round(catalogue.taille_max / 1024 / 1024) })} />
           {anciens.length > 0 && (
             <p role="status" className="m-0 flex gap-2 rounded border border-line bg-surface-2 px-3 py-2.5 text-[13px] text-ink-body">
               <span className="mt-px shrink-0 text-ink-muted"><IconeAttention /></span>
@@ -492,7 +523,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
             {entrees.length > 0 && (
               <section aria-labelledby={`${px}titre-convertir`} className="nn-card hidden flex-col gap-3 p-5 lg:flex">
                 <Etape n={3} id={`${px}titre-convertir`}>{modele ? t("Mettre au modèle") : t("Convertir")}</Etape>
-                <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} />
+                <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} modele={modele} />
                 {actions}
               </section>
             )}
@@ -510,7 +541,7 @@ export const Convertir: React.FC<{ catalogue: Catalogue; section: Section }> = (
 
       {entrees.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface px-4 py-3 shadow-lg lg:hidden">
-          <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} />
+          <Bilan {...bilan} destination={destination} cibleAutre={cibleAutre} onFiltre={longue ? filtrer : undefined} modele={modele} />
           {actions}
         </div>
       )}
@@ -724,7 +755,9 @@ const ChampModele: React.FC<{
 const Actions: React.FC<{
   libelle: string; desactive: boolean; onConvertir: () => void; progression: Progression | null;
   archivable: boolean; nomArchive: string; onArchiver: () => void;
-}> = ({ libelle, desactive, onConvertir, progression, archivable, nomArchive, onArchiver }) => (
+  /** Mettre au modèle : les fichiers produits, à télécharger juste sous le bouton. */
+  fichiers?: FichierConverti[];
+}> = ({ libelle, desactive, onConvertir, progression, archivable, nomArchive, onArchiver, fichiers }) => (
   <div className="flex flex-col gap-2">
     {/* Annoncé aux lecteurs d'écran : quel fichier, et où on en est */}
     <p className="m-0 min-w-0 truncate text-[13px] text-ink-muted empty:hidden" aria-live="polite">
@@ -740,7 +773,10 @@ const Actions: React.FC<{
     <div className="flex flex-col gap-2">
       {/* Tout est converti : le téléchargement devient l'action principale */}
       {!(desactive && archivable && !progression) && (
-        <button type="button" className="nn-btn nn-btn-primary w-full justify-center" onClick={onConvertir} disabled={desactive}>{libelle}</button>
+        <button type="button" className="nn-btn nn-btn-primary w-full justify-center" onClick={onConvertir} disabled={desactive}
+          aria-busy={progression !== null}>
+          {progression && <Roue />}{libelle}
+        </button>
       )}
       {archivable && (
         <button type="button" className={`nn-btn w-full justify-center ${desactive && !progression ? "nn-btn-primary" : "nn-btn-secondary"}`} onClick={onArchiver}>
@@ -748,13 +784,35 @@ const Actions: React.FC<{
         </button>
       )}
     </div>
+    {fichiers && fichiers.length > 0 && (
+      <ul aria-label={t("Fichiers prêts")} className="m-0 flex max-h-48 list-none flex-col gap-1.5 overflow-auto border-t border-line p-0 pt-3 lg:max-h-none">
+        {fichiers.map((f, i) => (
+          <li key={`${f.nom}-${i}`} className="flex items-center gap-2">
+            <IconeFichier extension={extensionDe(f.nom)} />
+            <span className="min-w-0 flex-1 truncate text-[13px] text-ink" title={f.nom}>{f.nom}</span>
+            <button type="button" className="nn-btn nn-btn-soft shrink-0 px-2.5" onClick={() => telecharger(f)}
+              aria-label={t("Télécharger {nom}", { nom: f.nom })} title={t("Télécharger {nom}", { nom: f.nom })}>
+              <IconeTelecharger />
+            </button>
+          </li>
+        ))}
+      </ul>
+    )}
   </div>
+);
+
+/** Roue de chargement, pendant la conversion. */
+const Roue: React.FC = () => (
+  <svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="none" className="mr-2 animate-spin">
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.3" strokeWidth="3" />
+    <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+  </svg>
 );
 
 const Bilan: React.FC<{
   convertis: number; echecs: number; prets: number; nonPris: number; inutiles: number; aRefaire: number;
-  destination: Destination | null; cibleAutre: Cible | null; onFiltre?: (f: Filtre) => void;
-}> = ({ convertis, echecs, prets, nonPris, inutiles, aRefaire, destination, cibleAutre, onFiltre }) => {
+  destination: Destination | null; cibleAutre: Cible | null; onFiltre?: (f: Filtre) => void; modele?: boolean;
+}> = ({ convertis, echecs, prets, nonPris, inutiles, aRefaire, destination, cibleAutre, onFiltre, modele }) => {
   // Avec une longue liste, chaque pastille affiche les fichiers concernés
   const pastille = (cle: string, classe: string, texte: string, filtre: Filtre) => onFiltre
     ? <button key={cle} type="button" className={`nn-chip ${classe} cursor-pointer hover:underline`} onClick={() => onFiltre(filtre)}
@@ -766,7 +824,8 @@ const Bilan: React.FC<{
   if (aRefaire) morceaux.push(pastille("r", "nn-chip-warning", tn(aRefaire, "{n} à refaire", "{n} à refaire"), "a-faire"));
   if (prets) morceaux.push(pastille("p", "", destination ? tn(prets, "{n} déjà prêt pour {nom}", "{n} déjà prêts pour {nom}", { nom: destination.nom })
     : tn(prets, "{n} déjà prêt", "{n} déjà prêts"), "autres"));
-  if (inutiles) morceaux.push(pastille("i", "", destination
+  if (inutiles) morceaux.push(pastille("i", "", modele ? tn(inutiles, "{n} document de l'autre type", "{n} documents de l'autre type")
+    : destination
     ? tn(inutiles, "{n} fichier pas utile pour {nom}", "{n} fichiers pas utiles pour {nom}", { nom: destination.nom })
     : tn(inutiles, "{n} fichier qui ne se convertit pas en {format}", "{n} fichiers qui ne se convertissent pas en {format}",
       { format: cibleAutre?.libelle ?? t("ce format") }), "autres"));
@@ -831,6 +890,10 @@ const LigneFichier: React.FC<{
   else if (plan.type === "non-pris") statut = <span className="text-warning-text">{t("Format non pris en charge")}</span>;
   else if (plan.type === "pret") statut = <span className="nn-chip">{t("Déjà prêt pour {nom} : gardé tel quel", { nom: pourQui ?? "" })}</span>;
   else if (plan.type === "ignore") statut = <span className="text-ink-subtle">{t("Ne sera pas converti")}</span>;
+  else if (plan.type === "inutilisable" && sansChoix) {
+    const autre = extensionDe(entree.fichier.name) === ".pptx" ? "PowerPoint" : "Word";
+    statut = <span className="text-ink-subtle">{t("C'est un {type} : choisissez « {type} » à l'étape 1", { type: autre })}</span>;
+  }
   else if (plan.type === "inutilisable") statut = <span className="text-ink-subtle">{pourQui ? t("Pas utile pour {nom} : choisissez une conversion", { nom: pourQui }) : t("Ne se convertit pas dans ce format")}</span>;
   else if (etat.etape === "en-cours") statut = <span className="text-accent">{t("Conversion en {format}…", { format: plan.cible.libelle })}</span>;
   else if (manqueModele && (etat.etape === "attente" || perime)) statut = <span className="text-warning-text">{t("Choisissez d'abord le modèle")}</span>;

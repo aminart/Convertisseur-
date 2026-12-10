@@ -5,11 +5,12 @@ Toutes les conversions se font sur ce poste, sans IA et sans connexion : le rés
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .documents import markdown_to_docx, markdown_to_html
+from .documents import markdown_to_docx, markdown_to_html, markdown_to_pptx
 from .drawio_fichier import NotADrawioFile, looks_like_drawio_image
 from .drawio_mapline import convert_to_bytes as drawio_to_mapline
 from .images import IMAGE_SOURCES, convert_image
@@ -161,6 +162,15 @@ def _en_word(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Re
     return Resultat([(f"{stem}.docx", markdown_to_docx(texte, stem))])
 
 
+def _en_powerpoint(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
+    texte = _markdown_de(content, extension, stem)
+    if not texte.strip():
+        raise ValueError(_aucun_texte(extension))
+    sortie, diapositives = markdown_to_pptx(texte, stem)
+    return Resultat([(f"{stem}.pptx", sortie)],
+                    [f"{diapositives} diapositive(s) : une couverture, puis une par titre du document ; les tableaux ont la leur."])
+
+
 def _en_html(content: bytes, extension: str, stem: str, _: dict[str, Any]) -> Resultat:
     texte = _markdown_de(content, extension, stem)
     if not texte.strip():
@@ -199,7 +209,8 @@ def apercu_office(content: bytes, extension: str) -> str:
     """Le texte d'un Word ou d'un PowerPoint produit, en Markdown, pour l'aperçu (demandé à part : il est lent)."""
     if extension not in APERCU_OFFICE:
         raise ValueError("Pas d'aperçu pour ce type de fichier.")
-    return convert_to_markdown(content, extension, "apercu")
+    texte = convert_to_markdown(content, extension, "apercu")
+    return re.sub(r"<!--.*?-->\n?", "", texte, flags=re.DOTALL)  # repères « Slide number » de la lecture PowerPoint
 
 
 def _n(nombre: int, un: str, plusieurs: str) -> str:
@@ -326,6 +337,11 @@ CIBLES: tuple[Cible, ...] = (
         ("Word",), frozenset((MARKDOWN_SOURCES | {".md"}) - {".docx"}), _en_word,
     ),
     Cible(
+        "pptx", "Présentation PowerPoint", ".pptx", "Documents",
+        "Une diapositive par titre du document (16:9), avec ses paragraphes, listes et tableaux, à reprendre dans PowerPoint.",
+        ("PowerPoint",), frozenset((MARKDOWN_SOURCES | {".md"}) - {".pptx"}), _en_powerpoint,
+    ),
+    Cible(
         "html", "Page HTML", ".html", "Documents",
         "Une page web autonome, lisible dans n'importe quel navigateur, avec les schémas Mermaid dessinés.",
         ("Navigateur",), frozenset((MARKDOWN_SOURCES | {".md"}) - {".html", ".htm"}), _en_html,
@@ -423,7 +439,7 @@ TOUTES_LES_SOURCES = frozenset().union(*(c.sources for c in CIBLES))
 
 
 # Ces cibles ne lisent un PNG ou un SVG que s'il contient un schéma draw.io
-_VIA_DRAWIO = {"markdown", "mapline", "drawio", "docx", "html"}
+_VIA_DRAWIO = {"markdown", "mapline", "drawio", "docx", "pptx", "html"}
 
 
 def cibles_pour(extension: str, content: bytes | None = None) -> list[Cible]:

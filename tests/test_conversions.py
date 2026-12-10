@@ -86,7 +86,7 @@ def test_image_sans_schema_drawio():
 # --- Catalogue -----------------------------------------------------------------------------------------
 
 def test_cibles_selon_le_fichier():
-    assert [c.id for c in cibles_pour(".drawio")] == ["markdown", "mapline", "docx", "html"]
+    assert [c.id for c in cibles_pour(".drawio")] == ["markdown", "mapline", "docx", "pptx", "html"]
     assert [c.id for c in cibles_pour(".png", _png())] == ["jpeg", "webp"]
     assert "mapline" in [c.id for c in cibles_pour(".png", _png(drawio=True))]
     assert cibles_pour(".exe") == []
@@ -226,3 +226,44 @@ def test_reduction_de_largeur():
 def test_png_drawio_vers_mapline_et_drawio():
     assert _convertir("mapline", _png(drawio=True), ".png", "schema").fichiers[0][0] == "schema.mapline"
     assert _convertir("drawio", _png(drawio=True), ".png", "schema").fichiers[0][1] == DRAWIO
+
+
+def test_document_en_powerpoint(client):
+    """Un document (ici Markdown) → une présentation : couverture, une diapositive par titre, tableau sur la sienne."""
+    from pptx import Presentation
+
+    texte = ("# Rapport\n\nBilan 2026.\n\n## Contexte\n\nLe projet a **démarré**.\n\n- un\n- deux\n\n"
+             "## Chiffres\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n## Long\n\n"
+             + "\n".join(f"- point numéro {k}, assez long pour occuper sa ligne" for k in range(15)))
+    r = client.post("/api/convertir", files={"fichier": ("rapport.md", texte.encode())}, data={"cible": "pptx"})
+    assert r.status_code == 200, r.text
+    corps = r.json()
+    import base64
+    pres = Presentation(io.BytesIO(base64.b64decode(corps["fichiers"][0]["base64"])))
+    assert corps["fichiers"][0]["nom"] == "rapport.pptx"
+    titres = [d.shapes.title.text for d in pres.slides]
+    assert titres == ["Rapport", "Contexte", "Chiffres", "Long", "Long (suite)"]
+    assert pres.slides[0].placeholders[1].text_frame.text == "Bilan 2026."
+    contexte = pres.slides[1].placeholders[1].text_frame
+    assert [p.text for p in contexte.paragraphs] == ["Le projet a démarré.", "un", "deux"]
+    assert any(r.font.bold for r in contexte.paragraphs[0].runs)
+    assert any(f.has_table for f in pres.slides[2].shapes)
+    assert pres.slide_width > pres.slide_height  # 16:9
+    assert corps["rapport"] == ["5 diapositive(s) : une couverture, puis une par titre du document ; les tableaux ont la leur."]
+    r = client.post("/api/convertir", files={"fichier": ("rapport.md", texte.encode())}, data={"cible": "pptx"},
+                    headers={"Accept-Language": "en"})
+    assert r.json()["rapport"] == ["5 slides: a cover, then one per heading of the document; tables get their own."]
+
+
+def test_word_en_powerpoint():
+    from docx import Document
+    from pptx import Presentation
+
+    d = Document()
+    d.add_heading("Projet", 1)
+    d.add_paragraph("Texte du projet.")
+    b = io.BytesIO()
+    d.save(b)
+    sortie = PAR_ID["pptx"].convertir(b.getvalue(), ".docx", "projet", {})
+    pres = Presentation(io.BytesIO(sortie.fichiers[0][1]))
+    assert "Projet" in [s.shapes.title.text for s in pres.slides]

@@ -9,6 +9,8 @@ export interface Reglages {
   options: Record<string, Valeurs>;
   /** Modèle pris dans la bibliothèque de l'équipe, par conversion : relu au démarrage pour avoir sa dernière version. */
   bibliotheque: Record<string, string>;
+  /** Mettre au modèle : Word ou PowerPoint (l'identifiant de la conversion). */
+  typeModele: string;
 }
 
 const CLE = "converthub.reglages";
