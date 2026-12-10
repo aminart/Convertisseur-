@@ -6,18 +6,26 @@
 import React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { FichierConverti, Resultat, blobDe, extensionDe, texteDe } from "./api";
+import { FichierConverti, Resultat, apercuOffice, blobDe, extensionDe, texteDe } from "./api";
+import { t } from "./i18n";
 
 const cadre = "mt-2 max-h-[520px] overflow-auto rounded-lg border border-line bg-surface p-4";
 
 export const aUnApercu = (resultat: Resultat): boolean =>
-  Boolean(resultat.apercu) || resultat.fichiers.some((f) => APERCUS.has(extensionDe(f.nom)) || f.type.startsWith("image/"));
+  Boolean(resultat.apercu) || resultat.fichiers.some((f) => APERCUS.has(extensionDe(f.nom)) || OFFICE.has(extensionDe(f.nom))
+    || f.type.startsWith("image/"));
 
 const APERCUS = new Set([".md", ".csv", ".json", ".mapline", ".drawio"]);
+const OFFICE = new Set([".docx", ".pptx"]);
 
 export const Apercu: React.FC<{ resultat: Resultat }> = ({ resultat }) => {
   const fichier = resultat.fichiers.find((f) => APERCUS.has(extensionDe(f.nom)) || f.type.startsWith("image/"));
-  if (!fichier) return <Texte texte={resultat.apercu ?? ""} tronque={resultat.apercu_tronque} />;
+  if (!fichier) {
+    // Word et PowerPoint : leur texte en Markdown, demandé au serveur à l'ouverture de l'aperçu
+    const office = resultat.fichiers.find((f) => OFFICE.has(extensionDe(f.nom)));
+    if (office) return <ApercuOffice fichier={office} />;
+    return <Texte texte={resultat.apercu ?? ""} tronque={resultat.apercu_tronque} />;
+  }
   const ext = extensionDe(fichier.nom);
   if (fichier.type.startsWith("image/")) return <ApercuImage fichier={fichier} />;
   return (
@@ -31,12 +39,34 @@ export const Apercu: React.FC<{ resultat: Resultat }> = ({ resultat }) => {
   );
 };
 
+/** Déjà calculés, pour ne pas les redemander en rouvrant l'aperçu. */
+const textesOffice = new WeakMap<FichierConverti, string>();
+
+const ApercuOffice: React.FC<{ fichier: FichierConverti }> = ({ fichier }) => {
+  const [etat, setEtat] = React.useState<{ texte?: string; erreur?: string }>(() => ({ texte: textesOffice.get(fichier) }));
+  React.useEffect(() => {
+    if (textesOffice.has(fichier)) return;
+    let actif = true;
+    apercuOffice(fichier)
+      .then((r) => {
+        const texte = r.apercu + (r.apercu_tronque ? "\n\n…" : "");
+        textesOffice.set(fichier, texte);
+        if (actif) setEtat({ texte });
+      })
+      .catch((e: Error) => actif && setEtat({ erreur: e.message }));
+    return () => { actif = false; };
+  }, [fichier]);
+  if (etat.erreur) return <Texte texte={etat.erreur} tronque={false} />;
+  if (etat.texte === undefined) return <p className="mt-2 text-sm text-ink-muted">{t("Préparation de l'aperçu…")}</p>;
+  return <Garde texte={etat.texte}><ApercuMarkdown texte={etat.texte} /></Garde>;
+};
+
 /** Si un aperçu dessiné échoue, on montre le texte brut plutôt qu'une page cassée. */
 class Garde extends React.Component<{ texte: string | null; children: React.ReactNode }, { echec: boolean }> {
   state = { echec: false };
   static getDerivedStateFromError() { return { echec: true }; }
   render() {
-    return this.state.echec ? <Texte texte={this.props.texte ?? "Aperçu indisponible."} tronque={false} /> : this.props.children;
+    return this.state.echec ? <Texte texte={this.props.texte ?? t("Aperçu indisponible.")} tronque={false} /> : this.props.children;
   }
 }
 
@@ -53,7 +83,7 @@ const ApercuImage: React.FC<{ fichier: FichierConverti }> = ({ fichier }) => {
     setUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [fichier]);
-  return url ? <img src={url} alt={`Aperçu de ${fichier.nom}`} className="mt-2 max-h-[360px] max-w-full rounded-lg border border-line" /> : null;
+  return url ? <img src={url} alt={t("Aperçu de {nom}", { nom: fichier.nom })} className="mt-2 max-h-[360px] max-w-full rounded-lg border border-line" /> : null;
 };
 
 /* ---------- Markdown et Mermaid ---------- */
@@ -105,17 +135,17 @@ const Mermaid: React.FC<{ code: string }> = ({ code }) => {
   if (echec) {
     return (
       <div className="my-3">
-        <p className="m-0 text-[13px] text-ink-muted">Schéma Mermaid (non dessiné ici) :</p>
+        <p className="m-0 text-[13px] text-ink-muted">{t("Schéma Mermaid (non dessiné ici) :")}</p>
         <pre><code>{code}</code></pre>
       </div>
     );
   }
-  if (!svg) return <p className="my-3 text-[13px] text-ink-muted">Dessin du schéma…</p>;
+  if (!svg) return <p className="my-3 text-[13px] text-ink-muted">{t("Dessin du schéma…")}</p>;
   // Taille naturelle du dessin (sa viewBox), réduite si la place manque
   const largeur = Number(/viewBox="[\d.-]+ [\d.-]+ ([\d.]+)/.exec(svg)?.[1]) || undefined;
   return (
     <div className="my-3 overflow-auto rounded border border-line bg-white p-3">
-      <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt="Schéma Mermaid" width={largeur} className="mx-auto block h-auto max-w-full" />
+      <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={t("Schéma Mermaid")} width={largeur} className="mx-auto block h-auto max-w-full" />
     </div>
   );
 };
@@ -155,7 +185,7 @@ const Tableau: React.FC<{ entetes: string[]; lignes: string[][]; total: number }
         {lignes.map((l, i) => <tr key={i}>{entetes.map((_, j) => <td key={j}>{l[j] ?? ""}</td>)}</tr>)}
       </tbody>
     </table>
-    {total > lignes.length && <p className="m-0 mt-2 text-[13px] text-ink-muted">{lignes.length} premières lignes sur {total}.</p>}
+    {total > lignes.length && <p className="m-0 mt-2 text-[13px] text-ink-muted">{t("{n} premières lignes sur {total}.", { n: lignes.length, total })}</p>}
   </div>
 );
 
@@ -196,7 +226,7 @@ const coupe = (texte: string, n: number) => (texte.length > n ? `${texte.slice(0
 
 const Schema: React.FC<{ boites: Boite[]; liens: Lien[]; titre: string }> = ({ boites, liens, titre }) => {
   const parId = new Map(boites.map((b) => [b.id, b]));
-  if (!boites.length) return <p className="m-0 text-[13px] text-ink-muted">Page vide.</p>;
+  if (!boites.length) return <p className="m-0 text-[13px] text-ink-muted">{t("Page vide.")}</p>;
   const x0 = Math.min(...boites.map((b) => b.x)) - 20, y0 = Math.min(...boites.map((b) => b.y)) - 20;
   const x1 = Math.max(...boites.map((b) => b.x + b.w)) + 20, y1 = Math.max(...boites.map((b) => b.y + b.h)) + 20;
   const largeur = x1 - x0;
@@ -248,6 +278,7 @@ const Schema: React.FC<{ boites: Boite[]; liens: Lien[]; titre: string }> = ({ b
 
 interface Ecran { name?: string; status?: string; children?: Ecran[] }
 
+// Libellés en français : traduits à l'affichage
 const STATUTS: Record<string, string> = { existing: "existant", new: "à créer", redo: "à refaire" };
 
 const Arbre: React.FC<{ ecrans: Ecran[] }> = ({ ecrans }) => (
@@ -255,8 +286,8 @@ const Arbre: React.FC<{ ecrans: Ecran[] }> = ({ ecrans }) => (
     {ecrans.map((e, i) => (
       <li key={i} className="flex flex-col gap-1">
         <span className="text-sm text-ink">
-          {e.name || "Sans nom"}
-          {e.status && STATUTS[e.status] && <span className="nn-chip ml-2">{STATUTS[e.status]}</span>}
+          {e.name || t("Sans nom")}
+          {e.status && STATUTS[e.status] && <span className="nn-chip ml-2">{t(STATUTS[e.status])}</span>}
         </span>
         {e.children?.length ? <Arbre ecrans={e.children} /> : null}
       </li>
@@ -264,7 +295,10 @@ const Arbre: React.FC<{ ecrans: Ecran[] }> = ({ ecrans }) => (
   </ul>
 );
 
-const TYPES_DOC: Record<string, string> = { "mission-map": "Carte d'expérience", persona: "Fiche persona", "persona-links": "Liens personas" };
+// Libellés en français : traduits à l'affichage
+const TYPES_DOC: Record<string, string> = {
+  flow: "Flow", sitemap: "Arborescence", "mission-map": "Carte d'expérience", persona: "Fiche persona", "persona-links": "Liens personas",
+};
 
 /** Carte d'expérience : les phases et les étapes en tête, une ligne par persona, les cartes de chaque case. */
 const CarteMapline: React.FC<{ carte: any }> = ({ carte }) => {
@@ -281,7 +315,7 @@ const CarteMapline: React.FC<{ carte: any }> = ({ carte }) => {
   let debut = 0;
   return (
     <div className="flex flex-col gap-2">
-      {carte.objective && <p className="m-0 text-[13px] text-ink-body"><span className="font-bold text-ink">Objectif :</span> {carte.objective}</p>}
+      {carte.objective && <p className="m-0 text-[13px] text-ink-body"><span className="font-bold text-ink">{t("Objectif :")}</span> {carte.objective}</p>}
       <div className="overflow-auto">
         <table className="apercu-tableau m-0">
           <thead>
@@ -308,7 +342,7 @@ const CarteMapline: React.FC<{ carte: any }> = ({ carte }) => {
                   <td key={slot}>
                     {cartes(p.id, slot).map((a, i) => (
                       <span key={i} className="block">
-                        {i > 0 && <span className="block text-[12px] text-ink-subtle">ou</span>}
+                        {i > 0 && <span className="block text-[12px] text-ink-subtle">{t("ou")}</span>}
                         {a.kind === "choice" ? "◇ " : ""}{a.text}
                       </span>
                     ))}
@@ -331,18 +365,18 @@ const ApercuMapline: React.FC<{ texte: string }> = ({ texte }) => {
       {docs.map((d, i) => (
         <section key={i} className="flex flex-col gap-2">
           <h4 className="m-0 text-sm font-bold text-ink">
-            {d.kind === "flow" ? "Flow" : d.kind === "sitemap" ? "Arborescence" : TYPES_DOC[d.kind ?? ""] ?? "Document"} « {d.name || "sans nom"} »
+            {TYPES_DOC[d.kind ?? ""] ? t(TYPES_DOC[d.kind ?? ""]) : t("Document")} {t("« {nom} »", { nom: d.name || t("sans nom") })}
           </h4>
           {d.kind === "flow" && d.flow ? <FlowMapline flow={d.flow} nom={d.name ?? ""} />
             : d.kind === "sitemap" && d.sitemap ? (
               <>
                 <Arbre ecrans={d.sitemap.roots ?? []} />
                 {d.sitemap.globals?.length ? (
-                  <p className="m-0 text-[13px] text-ink-muted">Accessibles partout : {d.sitemap.globals.map((g: Ecran) => g.name).join(", ")}</p>
+                  <p className="m-0 text-[13px] text-ink-muted">{t("Accessibles partout :")} {d.sitemap.globals.map((g: Ecran) => g.name).join(", ")}</p>
                 ) : null}
               </>
             ) : d.kind === "mission-map" && d.map ? <CarteMapline carte={d.map} />
-            : <p className="m-0 text-[13px] text-ink-muted">Pas d'aperçu pour ce type de document.</p>}
+            : <p className="m-0 text-[13px] text-ink-muted">{t("Pas d'aperçu pour ce type de document.")}</p>}
         </section>
       ))}
     </div>
@@ -354,7 +388,7 @@ const FlowMapline: React.FC<{ flow: { nodes?: any[]; links?: any[] }; nom: strin
     const losange = n.kind === "choice", ovale = n.kind === "start" || n.kind === "end";
     const w = losange ? 120 : 140, h = losange ? 76 : ovale ? 44 : 56;
     return { id: n.id, x: (n.col ?? 0) * 180 + (180 - w) / 2, y: (n.row ?? 0) * 120 + (120 - h) / 2, w, h,
-      texte: n.text || (n.kind === "start" ? "Début" : n.kind === "end" ? "Fin" : ""), forme: losange ? "losange" : ovale ? "ovale" : "rect" };
+      texte: n.text || (n.kind === "start" ? t("Début") : n.kind === "end" ? t("Fin") : ""), forme: losange ? "losange" : ovale ? "ovale" : "rect" };
   });
   const liens: Lien[] = (flow.links ?? []).map((l) => ({ de: l.from, vers: l.to, texte: l.label ?? "", pointilles: Boolean(l.style) }));
   return <Schema boites={boites} liens={liens} titre={`Flow ${nom}`} />;
@@ -414,24 +448,24 @@ const ApercuDrawio: React.FC<{ texte: string }> = ({ texte }) => {
         if (!modele && d.textContent?.trim()) {
           modele = new DOMParser().parseFromString(await decompresser(d.textContent), "application/xml").querySelector("mxGraphModel");
         }
-        if (modele) lues.push(lirePage(d.getAttribute("name") || `Page ${i + 1}`, modele));
+        if (modele) lues.push(lirePage(d.getAttribute("name") || t("Page {n}", { n: i + 1 }), modele));
       }
-      if (!diagrammes.length && doc.querySelector("mxGraphModel")) lues.push(lirePage("Page 1", doc.querySelector("mxGraphModel")!));
+      if (!diagrammes.length && doc.querySelector("mxGraphModel")) lues.push(lirePage(t("Page {n}", { n: 1 }), doc.querySelector("mxGraphModel")!));
       if (actif) setPages(lues);
     })().catch(() => { if (actif) setEchec(true); });
     return () => { actif = false; };
   }, [texte]);
-  if (echec) return <p className="m-0 mt-2 text-[13px] text-ink-muted">Aperçu du schéma indisponible : ouvrez le fichier dans draw.io.</p>;
-  if (!pages) return <p className="m-0 mt-2 text-[13px] text-ink-muted">Dessin du schéma…</p>;
+  if (echec) return <p className="m-0 mt-2 text-[13px] text-ink-muted">{t("Aperçu du schéma indisponible : ouvrez le fichier dans draw.io.")}</p>;
+  if (!pages) return <p className="m-0 mt-2 text-[13px] text-ink-muted">{t("Dessin du schéma…")}</p>;
   return (
     <div className={`${cadre} flex flex-col gap-5`}>
       {pages.slice(0, 6).map((p, i) => (
         <section key={i} className="flex flex-col gap-2">
-          <h4 className="m-0 text-sm font-bold text-ink">Page « {p.nom} »</h4>
-          <Schema boites={p.boites} liens={p.liens} titre={`Page ${p.nom}`} />
+          <h4 className="m-0 text-sm font-bold text-ink">{t("Page « {nom} »", { nom: p.nom })}</h4>
+          <Schema boites={p.boites} liens={p.liens} titre={t("Page {nom}", { nom: p.nom })} />
         </section>
       ))}
-      {pages.length > 6 && <p className="m-0 text-[13px] text-ink-muted">… et {pages.length - 6} autres pages.</p>}
+      {pages.length > 6 && <p className="m-0 text-[13px] text-ink-muted">{t("… et {n} autres pages.", { n: pages.length - 6 })}</p>}
     </div>
   );
 };

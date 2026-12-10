@@ -2,6 +2,76 @@
 
 ## [Non publié]
 
+### Sécurité
+
+- Un Word, PowerPoint ou Excel piégé de quelques Mo pouvait gonfler à plusieurs Go une fois ouvert (« bombe de
+  décompression ») et saturer la mémoire du poste pendant la mise au modèle : il est maintenant refusé avant d'être lu
+  (plus de 1 Go une fois décompressé), document comme modèle. Même garde pour les pages draw.io compressées (50 Mo).
+- Les parties de Word lues directement par l'app (notes de bas de page) ne développent plus aucune entité XML, quelle
+  que soit la version installée de lxml.
+- La nouvelle route du rangement par sections refuse, comme les autres, les requêtes venues d'un autre site ; un test
+  vérifie désormais que toute route qui modifie est protégée.
+- Interface : mermaid mis à jour (11.17), qui corrige une faille d'injection de script dans certains schémas.
+
+### Ajouté
+
+- L'app en anglais : bouton FR / EN dans l'en-tête (au départ, la langue du navigateur), choix retenu sur le poste.
+  Interface, noms des conversions et options, messages d'erreur et comptes rendus sont traduits ; les fichiers
+  produits restent tels quels.
+
+- Word et PowerPoint mis au modèle (famille « Modèles ») : déposez des documents Word ou des présentations, choisissez
+  un modèle (`.dotx`/`.docx` ou `.potx`/`.pptx`) dans les options, et leur contenu est remis dans les styles, en-têtes,
+  masques, dispositions et thème du modèle. Titres, listes, tableaux, images, notes suivent ; ce qui ne peut pas
+  suivre (graphiques, SmartArt…) est signalé. La mise en forme posée
+  à la main est retirée : le modèle décide (gras, italique et souligné restent).
+- Option « Le document commence à la page » (ou « à la diapositive ») : les premières pages du modèle (couverture,
+  sommaire…) sont gardées et le document vient ensuite.
+- Les options d'une conversion peuvent demander un second fichier (le modèle), envoyé avec chaque conversion.
+- Option « Ranger dans les sections du modèle » : chaque partie du document va dans la section du modèle qui lui
+  ressemble (titres Word et leur texte d'exemple, sections PowerPoint). Un tableau par fichier montre le rangement
+  et permet de le corriger avant la conversion ; une partie sans section est laissée de côté, une section vide garde
+  son texte d'exemple.
+- Mise au modèle des documents écrits sans styles : en Word, les lignes courtes en gras ou plus grandes deviennent
+  les titres du modèle (niveau d'après « 1. », « 1.2 » ou la taille), les puces et numéros tapés à la main deviennent
+  ses listes ; en PowerPoint, un titre écrit dans une simple zone de texte en haut va dans la zone de titre. Ces
+  titres servent aussi au rangement par sections.
+- Bibliothèque de modèles de l'équipe : les modèles Word et PowerPoint rangés dans le dossier `Modeles` du dossier
+  partagé de Studio Dock (sous-dossiers = groupes) se choisissent dans une liste, sans les importer. Un modèle pris
+  là est relu à chaque ouverture : le remplacer dans le partage suffit pour que tout le monde ait la nouvelle version.
+- Les corrections du rangement par sections sont retenues pour chaque modèle : la fois suivante, une partie au titre
+  semblable va d'office là où vous l'aviez mise (« Oublier mes corrections » pour revenir à la proposition).
+- Le modèle choisi est retenu sur le poste (dans le navigateur) d'une visite à l'autre ; bouton « Oublier ».
+
+### Modifié
+
+- La page Convertir se lit en trois étapes numérotées : 1. Pour quoi faire ? (« Pour une app » ou « Vers un
+  format », avec les formats rangés par famille), 2. Vos fichiers (rappel de l'app ou du format choisi),
+  3. Convertir.
+- Après un changement d'app ou de réglages, une seule bannière signale les résultats précédents, qui restent
+  téléchargeables mais repliés (« Voir le détail »).
+- Le bilan distingue les fichiers « pas utiles pour cette app » et les « formats non pris en charge ».
+- Choix de l'app au clavier : un seul arrêt de tabulation, flèches pour changer.
+- Page Formats : « Que faire de mon fichier ? » (« J'ai un fichier… » → ce qu'on peut en obtenir et pour quelle app),
+  et des noms de formats lisibles (« Word », « Image PNG ») au lieu des extensions.
+- Messages d'échec plus précis, avec quoi faire : fichier vide, renommé, protégé par mot de passe, ancien format
+  Office, PDF scanné sans texte.
+- Au-delà de 5 fichiers : filtre Tous / Échecs / À convertir / Convertis / Non convertis, pastilles du bilan
+  cliquables.
+- « Tout retirer » et la croix d'un fichier se rattrapent : « Annuler » pendant 10 secondes.
+- Sans fichier ni format choisi, la liste des formats invite à choisir au lieu d'afficher le premier.
+- Écran vide : un encart « Comment ça marche » en trois étapes ; sur écran tactile, « Ajoutez vos fichiers » au lieu
+  de « Glissez ».
+- Deux sections : « Convertir » et « Mettre au modèle » (nouvel onglet). La mise au modèle n'est plus une app de
+  destination : on choisit ses modèles Word et PowerPoint en étape 1, puis on dépose les documents.
+- Beaucoup moins de texte : descriptions des apps et des formats en info-bulle, aides des options raccourcies,
+  « Comment ça marche » en trois lignes, compte rendu de chaque fichier replié (« Voir le détail », avec le nombre de
+  remarques), page Formats sans les cartes par destination ni la colonne « Résultat », page À propos retirée.
+- Pendant la conversion : le fichier en cours (« En cours : … ») au-dessus de la barre, annoncé aux lecteurs
+  d'écran.
+- Mise au modèle environ 8 fois plus rapide : l'aperçu du Word ou du PowerPoint produit n'est plus calculé à chaque
+  conversion (95 % du temps), mais seulement quand on clique sur « Voir l'aperçu ».
+- Une conversion longue ne bloque plus l'app : le serveur la fait à part et continue de répondre pendant ce temps.
+
 ## [0.3.0] — 2026-12-07
 
 ### Ajouté

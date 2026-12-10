@@ -66,10 +66,17 @@ def xml_from_file(content: bytes, extension: str) -> str:
         raise NotADrawioFile("Ce fichier n'est pas un schéma draw.io (texte illisible).") from exc
 
 
+PAGE_MAX = 50 * 1024 * 1024  # une page draw.io décompressée : au-delà, fichier piégé (« bombe de décompression »)
+
+
 def _decompress(text: str) -> str:
-    """draw.io's compressed pages: URI-encoded, raw-deflated, then base64."""
-    data = zlib.decompress(base64.b64decode(text), -15).decode("utf-8")
-    return unquote(data)
+    """draw.io's compressed pages: URI-encoded, raw-deflated, then base64 (capped at PAGE_MAX once inflated)."""
+    inflater = zlib.decompressobj(-15)
+    data = inflater.decompress(base64.b64decode(text), PAGE_MAX)
+    if inflater.unconsumed_tail:
+        raise NotADrawioFile("Une page de ce schéma draw.io est démesurée une fois décompressée (plus de 50 Mo) : "
+                             "il est peut-être piégé ou abîmé.")
+    return unquote(data.decode("utf-8"))
 
 
 def graph_models(xml_text: str) -> list[tuple[str, ElementTree.Element]]:

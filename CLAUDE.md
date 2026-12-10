@@ -17,7 +17,8 @@ Studio Dock » ; design system : Night Navy.
 
 - Garder le contrat de Studio Dock : `backend/launcher.py` et `/health` ne se modifient pas ; les tests de
   `tests/test_contrat.py` doivent toujours passer. Port réservé : **8150**.
-- Pas d'IA : toutes les conversions sont déterministes (le résultat ne dépend que du fichier).
+- Pas d'IA : toutes les conversions sont déterministes (le résultat ne dépend que du fichier, et du modèle choisi
+  pour Word et PowerPoint mis au modèle).
 - Une conversion = une `Cible` dans `backend/conversions/__init__.py` (formats de départ, options, fonction) et ses
   tests. L'interface lit le catalogue sur `/api/conversions` : rien à changer côté React pour une nouvelle cible.
 - Conversions reprises d'autres dépôts : `vers_markdown.py`, `drawio_markdown.py`, `mapline_markdown.py` viennent de
@@ -26,6 +27,8 @@ Studio Dock » ; design system : Night Navy.
   Une correction faite ici est à reporter là-bas (et inversement), en gardant les mêmes règles et messages.
 - Sécurité : `backend/securite.py` (hôte local, même origine, en-têtes) ; tests avec
   `TestClient(app, base_url="http://127.0.0.1")`. Voir SECURITY.md.
+- Deux langues : tout texte affiché existe en français et en anglais (interface : `t()` + `frontend/src/en.json` ;
+  serveur : `backend/traduction.py`). `tests/test_traduction.py` le vérifie.
 - Interface : classes et jetons Night Navy, en-tête `nn-appbar`, titre `nn-page-head`. Seule l'icône a sa couleur.
 
 ## PR
