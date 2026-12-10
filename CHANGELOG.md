@@ -44,6 +44,9 @@
 
 ### Modifié
 
+- Mettre au modèle : un sélecteur Word / PowerPoint en étape 1 montre un seul modèle à la fois (retenu d'une visite à
+  l'autre ; il bascule tout seul si l'on ne dépose que des documents de l'autre type). Pendant la conversion, une
+  roue de chargement tourne dans le bouton ; les fichiers produits s'affichent juste dessous, prêts à télécharger.
 - La page Convertir se lit en trois étapes numérotées : 1. Pour quoi faire ? (« Pour une app » ou « Vers un
   format », avec les formats rangés par famille), 2. Vos fichiers (rappel de l'app ou du format choisi),
   3. Convertir.
