@@ -26,6 +26,7 @@ préférées, extensions déjà lisibles telles quelles).
 | **Projet Mapline** `.mapline` | Schémas draw.io (`.drawio`, `.dio`, `.xml`, `.drawio.png`, `.drawio.svg`) | Mapline |
 | **Schéma draw.io** `.drawio` | Projets Mapline (cartes d'expérience, Flows, Arborescences) ; images exportées de draw.io avec le schéma | draw.io |
 | **Document Word** `.docx` | Markdown et tout ce qui se convertit en Markdown | Word |
+| **Présentation PowerPoint** `.pptx` | Word, PDF, HTML, Markdown et tout ce qui se convertit en Markdown : couverture, une diapositive par titre `#` ou `##` (et à chaque `---`), un tableau par diapositive, la suite d'une diapositive trop pleine sur la suivante (16:9) | PowerPoint |
 | **Page HTML** `.html` | Markdown et tout ce qui se convertit en Markdown (schémas Mermaid dessinés) | Navigateur |
 | **Word mis au modèle** `.docx` | Word, avec un modèle `.dotx` ou `.docx` | Word |
 | **PowerPoint mis au modèle** `.pptx` | PowerPoint, avec un modèle `.potx` ou `.pptx` | PowerPoint |

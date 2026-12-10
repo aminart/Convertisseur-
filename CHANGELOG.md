@@ -15,6 +15,9 @@
 
 ### Ajouté
 
+- Convertir vers une présentation PowerPoint (`.pptx`) : un Word, un PDF, une page HTML ou un Markdown devient une
+  présentation 16:9, avec une couverture, une diapositive par titre, les tableaux sur la leur, et la suite d'une
+  diapositive trop pleine sur la suivante.
 - L'app en anglais : bouton FR / EN dans l'en-tête (au départ, la langue du navigateur), choix retenu sur le poste.
   Interface, noms des conversions et options, messages d'erreur et comptes rendus sont traduits ; les fichiers
   produits restent tels quels.
@@ -44,6 +47,7 @@
 
 ### Modifié
 
+- Aperçu d'un PowerPoint : sans les repères « Slide number » qui s'affichaient entre les diapositives.
 - Mettre au modèle : un sélecteur Word / PowerPoint en étape 1 montre un seul modèle à la fois (retenu d'une visite à
   l'autre ; il bascule tout seul si l'on ne dépose que des documents de l'autre type). Pendant la conversion, une
   roue de chargement tourne dans le bouton ; les fichiers produits s'affichent juste dessous, prêts à télécharger.

@@ -118,3 +118,14 @@ def test_apercu_sur_demande(client, plafond_bas):
     assert client.post("/api/apercu", files={"fichier": ("a.csv", b"a;b")}).status_code == 422
     r = client.post("/api/apercu", files={"fichier": ("bombe.docx", _docx_gonfle(3))})
     assert r.status_code == 422 and "énorme" in r.json()["detail"]
+
+
+def test_apercu_powerpoint_sans_reperes(client):
+    from pptx import Presentation
+
+    p = Presentation()
+    p.slides.add_slide(p.slide_layouts[1]).shapes.title.text = "Titre"
+    b = io.BytesIO()
+    p.save(b)
+    r = client.post("/api/apercu", files={"fichier": ("p.pptx", b.getvalue())})
+    assert r.status_code == 200 and "Titre" in r.json()["apercu"] and "<!--" not in r.json()["apercu"]
