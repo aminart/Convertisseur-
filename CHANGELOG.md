@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.4.0] — 2026-12-11
+
 ### Sécurité
 
 - Un Word, PowerPoint ou Excel piégé de quelques Mo pouvait gonfler à plusieurs Go une fois ouvert (« bombe de
