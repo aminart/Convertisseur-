@@ -2,6 +2,18 @@
 
 ## [Non publié]
 
+### Amélioré
+
+- draw.io → Mapline : une carte dessinée en plusieurs morceaux (rectangle, texte posé dessus, pastilles « #étiquette »)
+  ne perd plus son texte : elle redevient une seule carte avec son texte et ses étiquettes (avant, seule la pastille
+  restait). Dans un Flow, une dernière ligne « #mot » devient aussi des étiquettes.
+- draw.io → Mapline plus fidèle : les post-it, bulles et textes libres deviennent des notes de cartes (ou le texte
+  au-dessus du Flow) au lieu d'être jetés ; le titre des couloirs et cadres devient une étiquette des cartes ; les
+  couleurs `light-dark(…)` des schémas récents, la police, la taille et le gras du texte sont gardés ; les calques et
+  formes masqués ne sont plus repris ; une flèche vers un groupe ou vers une autre flèche n'est plus perdue (ni ne
+  donne de carte vide) ; les variables `%nom%` sont remplacées et l'infobulle devient une note ; dans une
+  Arborescence, un écran atteint par deux chemins garde le second (« aussi depuis »).
+
 ## [0.4.0] — 2026-12-11
 
 ### Sécurité

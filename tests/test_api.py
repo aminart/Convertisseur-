@@ -57,10 +57,10 @@ def test_avertissements_mapline_en_phrases(client):
     from test_drawio_mapline import FLOWCHART, file
 
     r = client.post("/api/convertir", files={"fichier": ("p.drawio", file([("Parcours", FLOWCHART)]).encode())}, data={"cible": "mapline"}).json()
-    assert r["rapport"] == ["Page « Parcours » : un Flow de 6 cartes et 6 flèches."]
+    assert r["rapport"] == ["Page « Parcours » : un Flow de 6 cartes et 6 flèches.",
+                             "Page « Parcours » : 1 texte libre (post-it, légende) repris en note."]
     assert r["avertissements"] == [
         "Page « Parcours » : 1 flèche n’était reliée à aucune forme à un bout : elle n’a pas été reprise.",
-        "Page « Parcours » : textes seuls et cadres reliés à rien, laissés de côté : « Légende ».",
     ]
 
 

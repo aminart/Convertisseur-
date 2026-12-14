@@ -45,9 +45,22 @@ Portage du script `scripts/drawio-to-mapline.mjs` de Mapline, avec les mêmes r�
   ellipse, « Terminator » ou forme très arrondie → Début ou Fin selon ses flèches ; le reste → Activité. Les flèches
   gardent texte, pointillé, couleur et côté de départ ou d'arrivée.
 - **Arborescence** : chaque ligne va de l'écran parent à l'écran enfant ; les formes sans ligne deviennent des écrans
-  globaux ; tous les écrans sont « À créer ».
-- Laissés de côté et signalés : textes seuls et conteneurs non reliés, flèches sans forme à un bout, images, tailles
-  et polices.
+  globaux ; tous les écrans sont « À créer ». Un écran atteint par deux lignes reste sous la première et garde
+  l'autre chemin (« aussi depuis »).
+- Ajouts de ConvertHub au script de Mapline :
+  - **cartes en plusieurs morceaux** (rectangle, texte posé dessus, pastilles « #étiquette ») : recomposées en une
+    seule carte, texte puis étiquettes ; une dernière ligne « #mot » donne les étiquettes, dans un Flow aussi ;
+  - **textes libres, post-it et bulles** : en note de la carte (ou de l'écran) qu'ils touchent presque, sinon dans le
+    texte au-dessus du Flow (le brouillon de l'Arborescence) ; l'infobulle d'une forme devient aussi sa note ;
+  - **couloirs et cadres titrés** d'un Flow : leur titre devient une étiquette de chacune de leurs cartes ;
+  - flèche accrochée à un **groupe** sans titre : reliée à la forme du groupe la plus proche de l'autre bout ; flèche
+    accrochée à **une autre flèche** (embranchement) : reliée à la forme d'où part, ou où arrive, cette flèche ;
+  - **couleurs `light-dark(…)`** des schémas qui suivent le thème clair ou sombre : la couleur claire ; **police**
+    (avec empattement, à chasse fixe, manuscrite), **taille** du texte et **gras** posé dans le texte gardés avec
+    les couleurs ;
+  - **calques et formes masqués**, contenu des groupes repliés : laissés de côté, comme dans draw.io ;
+  - **variables** (`%nom%`, formes avec « placeholders ») remplacées par leur valeur.
+- Laissés de côté et signalés : cadres titrés sans carte, flèches sans forme à un bout, images.
 
 En plus du script de Mapline (`backend/conversions/drawio_carte.py`), une page peut devenir une **Carte
 d'expérience**, lue comme une grille :

@@ -2,6 +2,10 @@
 
 Portage en Python du script scripts/drawio-to-mapline.mjs de Mapline (aminart/Mapline) : mêmes règles, mêmes
 messages. Le format produit est celui de Mapline (src/model/types.ts, version 2 du fichier projet).
+
+Ajouts de ConvertHub, à reporter dans le script : calques et formes masqués ignorés, couleurs light-dark(…), variables
+%nom% et infobulles, textes libres et post-it en notes, titres de cadres en étiquettes, flèches vers un groupe ou une
+autre flèche, police et taille du texte, second chemin d'un écran d'Arborescence (« also »).
 """
 from __future__ import annotations
 
@@ -79,6 +83,7 @@ class Cell:
     source: str | None
     target: str | None
     geo: Geo
+    tooltip: str = ""
 
 
 def _num(value: str | None) -> float:
@@ -88,22 +93,48 @@ def _num(value: str | None) -> float:
         return 0.0
 
 
+def _placeholders(label: str, data: dict[str, str]) -> str:
+    """« %nom% ouvre » → « Paul ouvre » : les variables d'une forme draw.io (placeholders=1) remplacées par ses
+    données ; une variable inconnue reste telle quelle, « %% » donne « % »."""
+    def value(m: re.Match[str]) -> str:
+        key = m.group(1)
+        if not key:
+            return "%"
+        return data[key] if key in data and key not in ("label", "placeholders") else m.group(0)
+
+    return re.sub(r"%([A-Za-z0-9_\-]*)%", value, label)
+
+
 def _cells(model: ElementTree.Element) -> list[Cell]:
-    """Les cellules d'une page ; draw.io enveloppe parfois une cellule dans <UserObject> ou <object>."""
+    """Les cellules visibles d'une page ; draw.io enveloppe parfois une cellule dans <UserObject> ou <object>.
+
+    Ce qui est masqué dans draw.io (calque ou forme décochés, contenu d'un groupe replié) est laissé de côté."""
     root = model.find("root")
     if root is None:
         return []
     out = []
+    hidden: set[str] = set()
+    folded: set[str] = set()
     for element in root:
         attrs = dict(element.attrib)
         cell = element
+        tooltip = ""
         if element.tag in ("UserObject", "object"):
             cell = element.find("mxCell")
             if cell is None:
                 continue
-            attrs = {**cell.attrib, "id": element.get("id", ""), "value": element.get("label", "")}
+            data = dict(element.attrib)
+            label = data.get("label", "")
+            if data.get("placeholders") == "1" or "placeholders=1" in (cell.get("style") or "").split(";"):
+                label = _placeholders(label, data)
+            attrs = {**cell.attrib, "id": data.get("id", ""), "value": label}
+            tooltip = label_text(data.get("tooltip", ""))
         elif element.tag != "mxCell":
             continue
+        if cell.get("visible") == "0":
+            hidden.add(attrs.get("id", ""))
+        if cell.get("collapsed") == "1":
+            folded.add(attrs.get("id", ""))
         g = cell.find("mxGeometry")
         geo = Geo()
         if g is not None:
@@ -117,9 +148,23 @@ def _cells(model: ElementTree.Element) -> list[Cell]:
         out.append(Cell(
             id=attrs.get("id", ""), value=attrs.get("value", ""), style=parse_style(attrs.get("style")),
             vertex=attrs.get("vertex") == "1", edge=attrs.get("edge") == "1", parent=attrs.get("parent"),
-            source=attrs.get("source"), target=attrs.get("target"), geo=geo,
+            source=attrs.get("source"), target=attrs.get("target"), geo=geo, tooltip=tooltip,
         ))
-    return out
+    if not hidden and not folded:
+        return _compose(out)
+    by_id = {c.id: c for c in out}
+
+    def masked(c: Cell) -> bool:
+        seen, cur, first = set(), c, True
+        while cur is not None and cur.id not in seen:
+            if cur.id in hidden or (not first and cur.id in folded):
+                return True
+            seen.add(cur.id)
+            first = False
+            cur = by_id.get(cur.parent) if cur.parent is not None else None
+        return False
+
+    return _compose([c for c in out if not masked(c)])
 
 
 _CHOICE_SHAPES = re.compile(r"rhombus|mxgraph\.flowchart\.decision")
@@ -131,6 +176,92 @@ _END_TEXT = re.compile(r"fin|end|stop|sortie|exit|termin[ée]", re.IGNORECASE)
 def _is_container(c: Cell, has_children: bool) -> bool:
     k = c.style.keys
     return k.get("swimlane") == "1" or c.style.base in ("swimlane", "group") or (has_children and k.get("container") == "1")
+
+
+_NOTE_SHAPES = re.compile(r"note|note2|callout|mxgraph\.flowchart\.annotation_[12]|mxgraph\.basic\.(note|rectCallout|roundRectCallout|oval_callout)")
+
+
+def _is_note(c: Cell) -> bool:
+    """Un post-it, une bulle ou une annotation : un commentaire posé à côté des formes, pas une étape."""
+    return bool(_NOTE_SHAPES.fullmatch(c.style.shape) or _NOTE_SHAPES.fullmatch(c.style.base))
+
+
+TAG_LINE = re.compile(r"^(#\S+)(\s+#\S+)*$")
+
+
+def split_tags(text: str) -> tuple[str, list[str]]:
+    """« Choisit un créneau\\n#irritant #mobile » → le texte et ses étiquettes (dernière ligne faite de « #mot »)."""
+    lines = text.split("\n")
+    if len(lines) > 1 and TAG_LINE.match(lines[-1].strip()):
+        return "\n".join(lines[:-1]).strip(), [t[1:] for t in lines[-1].split()]
+    return text, []
+
+
+def _compose(cells: list[Cell]) -> list[Cell]:
+    """Les cartes dessinées en plusieurs morceaux : un rectangle (souvent vide), un texte posé dessus et des pastilles
+    « #étiquette ». Elles redeviennent une seule forme : le rectangle prend le texte, puis les étiquettes en dernière
+    ligne ; les flèches accrochées aux morceaux le sont au rectangle.
+
+    Un rectangle n'est repris ainsi que s'il ne contient que des textes seuls, des pastilles « #mot » ou des formes
+    vides : un couloir ou une bande qui contient de vraies cartes reste tel quel."""
+    by_id = {c.id: c for c in cells}
+    edge_ids = {c.id for c in cells if c.edge}
+
+    def absolute(c: Cell) -> tuple[float, float]:
+        x, y, seen, cur = c.geo.x, c.geo.y, set(), c
+        while True:
+            p = by_id.get(cur.parent) if cur.parent is not None else None
+            if p is None or not p.vertex or p.id in seen:
+                return x, y
+            seen.add(p.id)
+            x, y, cur = x + p.geo.x, y + p.geo.y, p
+
+    def text(c: Cell) -> str:
+        return label_text(c.value, c.style.keys.get("html") == "1")
+
+    shapes = [c for c in cells if c.vertex and c.parent not in edge_ids and c.geo.w > 0 and c.geo.h > 0]
+    if len(shapes) < 2:
+        return cells
+    parents = {c.parent for c in shapes}
+    box = {c.id: (*absolute(c), c.geo.w, c.geo.h) for c in shapes}
+
+    def inside(b: Cell, a: Cell) -> bool:
+        bx, by, bw, bh = box[b.id]
+        ax, ay, aw, ah = box[a.id]
+        return (ax - 2 <= bx and ay - 2 <= by and bx + bw <= ax + aw + 2 and by + bh <= ay + ah + 2 and bw * bh < aw * ah)
+
+    candidates = [a for a in shapes if not _is_container(a, a.id in parents) and not _is_caption(a) and a.style.base != "image"]
+    absorbed: dict[str, str] = {}
+    for a in sorted(candidates, key=lambda c: box[c.id][2] * box[c.id][3]):  # les plus petits d'abord
+        if a.id in absorbed:
+            continue
+        within = [b for b in shapes if b.id not in absorbed and b is not a and inside(b, a)]
+        captions = [b for b in within if _is_caption(b) and text(b)]
+        chips = [b for b in within if not _is_caption(b) and TAG_LINE.match(text(b))]
+        empty = [b for b in within if not text(b)]
+        if not (captions or chips) or len(captions) + len(chips) + len(empty) != len(within):
+            continue
+        if not text(a) and not captions:
+            continue
+        own, tags = split_tags(text(a))
+        lines = [own] if own else []
+        lines += [text(b) for b in sorted(captions, key=lambda b: (box[b.id][1], box[b.id][0]))]
+        for b in sorted(chips, key=lambda b: (box[b.id][1], box[b.id][0])):
+            tags += [t[1:] for t in text(b).split()]
+        body = "\n".join(lines)
+        if tags:
+            body += "\n" + " ".join(f"#{t}" for t in dict.fromkeys(tags))
+        a.value = html.escape(body, quote=False).replace("\n", "<br>")
+        a.style.keys["html"] = "1"
+        for b in captions + chips:
+            absorbed[b.id] = a.id
+    if not absorbed:
+        return cells
+    for c in cells:
+        if c.edge:
+            c.source = absorbed.get(c.source, c.source) if c.source else c.source
+            c.target = absorbed.get(c.target, c.target) if c.target else c.target
+    return [c for c in cells if c.id not in absorbed]
 
 
 def _is_caption(c: Cell) -> bool:
@@ -149,6 +280,9 @@ class GNode:
     y: float
     w: float
     h: float
+    note: str = ""
+    bold: bool = False
+    tags: list[str] = field(default_factory=list)
 
     @property
     def cx(self) -> float:
@@ -157,6 +291,16 @@ class GNode:
     @property
     def cy(self) -> float:
         return self.y + self.h / 2
+
+
+@dataclass
+class Loose:
+    """Un texte libre, un post-it ou le titre d'un cadre, avec sa place sur la page."""
+    text: str
+    x: float
+    y: float
+    w: float
+    h: float
 
 
 @dataclass
@@ -174,10 +318,26 @@ class Graph:
     links: list[GLink] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     dangling: int = 0
+    loose: list[Loose] = field(default_factory=list)
+
+
+def _gap(a: GNode | Loose, b: GNode | Loose) -> float:
+    """La distance entre deux rectangles (0 s'ils se touchent)."""
+    dx = max(a.x - (b.x + b.w), b.x - (a.x + a.w), 0)
+    dy = max(a.y - (b.y + b.h), b.y - (a.y + a.h), 0)
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def _whole_bold(value: str) -> bool:
+    """Une étiquette HTML entièrement en gras (<b>…</b>), comme fontStyle=1."""
+    inner = re.sub(r"^\s*(<(div|span|font|p)\b[^>]*>\s*)*", "", value or "", flags=re.IGNORECASE)
+    return bool(re.match(r"<(b|strong)\b[^>]*>", inner, re.IGNORECASE)) and not re.sub(
+        r"<(b|strong)\b[^>]*>[\s\S]*?</(b|strong)>|<[^>]+>|&nbsp;|\s", "", inner, flags=re.IGNORECASE)
 
 
 def page_graph(model: ElementTree.Element) -> Graph:
-    """Une page lue comme un graphe : formes (positions absolues), flèches, et ce qui a été laissé de côté."""
+    """Une page lue comme un graphe : formes (positions absolues), flèches, textes libres (post-it, légendes), et ce
+    qui a été laissé de côté."""
     cells = _cells(model)
     by_id = {c.id: c for c in cells}
     root_id = next((c.id for c in cells if c.parent is None), None)
@@ -218,10 +378,54 @@ def page_graph(model: ElementTree.Element) -> Graph:
             e.source = under(e.geo.source_point, e.parent)
         if e.target is None:
             e.target = under(e.geo.target_point, e.parent)
+
+    # Une flèche qui part d'une autre flèche (ou y arrive) : un embranchement, relié à la forme d'où part cette
+    # flèche (ou à celle où elle arrive).
+    def through(end: str | None, side: str) -> str | None:
+        seen: set[str] = set()
+        while end in edge_ids and end not in seen:
+            seen.add(end)
+            end = getattr(by_id[end], side)
+        return None if end in edge_ids else end
+
+    for e in edges:
+        e.source, e.target = through(e.source, "source"), through(e.target, "target")
+
+    # Une flèche accrochée à un cadre sans titre (un groupe) : reliée à la forme du cadre la plus proche de l'autre bout.
+    def center(c: Cell) -> tuple[float, float]:
+        x, y = absolute(c)
+        return x + c.geo.w / 2, y + c.geo.h / 2
+
+    def inside(frame: Cell) -> list[Cell]:
+        out = []
+        for c in shapes:
+            cur, seen = by_id.get(c.parent) if c.parent else None, set()
+            while cur is not None and cur.id not in seen:
+                if cur.id == frame.id:
+                    out.append(c)
+                    break
+                seen.add(cur.id)
+                cur = by_id.get(cur.parent) if cur.parent else None
+        return out
+
+    def into(end: str | None, other: str | None) -> str | None:
+        c = by_id.get(end) if end is not None else None
+        if c is None or not _is_container(c, c.id in parents) or label_text(c.value, c.style.keys.get("html") == "1"):
+            return end
+        kids = [k for k in inside(c) if label_text(k.value, k.style.keys.get("html") == "1")]
+        o = by_id.get(other) if other is not None else None
+        if not kids or o is None:
+            return end
+        ox, oy = center(o)
+        return min(kids, key=lambda k: (center(k)[0] - ox) ** 2 + (center(k)[1] - oy) ** 2).id
+
+    for e in edges:
+        e.source, e.target = into(e.source, e.target), into(e.target, e.source)
     connected = {end for e in edges for end in (e.source, e.target)}
 
     graph = Graph()
     edge_labels: dict[str, str] = {}
+    frames: list[Loose] = []
     for c in cells:
         if not c.vertex:
             continue
@@ -233,12 +437,28 @@ def page_graph(model: ElementTree.Element) -> Graph:
             continue
         text = label_text(c.value, is_html)
         container = _is_container(c, c.id in parents)
-        if c.id not in connected and (container or _is_caption(c) or (not text and c.style.shape != "rhombus")):
-            if text:
-                graph.skipped.append(text.split("\n")[0])
-            continue
         x, y = absolute(c)
-        graph.nodes.append(GNode(c.id, text, c.style, x, y, c.geo.w or 120, c.geo.h or 60))
+        w, h = c.geo.w or 120, c.geo.h or 60
+        if c.id not in connected and (container or _is_caption(c) or _is_note(c) or (not text and c.style.shape != "rhombus")):
+            if text and container:
+                frames.append(Loose(text.split("\n")[0], x, y, w, h))
+            elif text:  # repris en note de la carte voisine, ou au-dessus des cartes
+                graph.loose.append(Loose(text, x, y, w, h))
+            elif c.tooltip:
+                graph.loose.append(Loose(c.tooltip, x, y, w, h))
+            continue
+        graph.nodes.append(GNode(c.id, text, c.style, x, y, w, h, note=c.tooltip, bold=is_html and _whole_bold(c.value)))
+
+    # Le titre d'un cadre ou d'un couloir devient une étiquette de chacune de ses cartes (le plus petit cadre d'abord).
+    used: set[int] = set()
+    for n in graph.nodes:
+        around = [i for i, f in enumerate(frames) if f.x <= n.cx <= f.x + f.w and f.y <= n.cy <= f.y + f.h
+                  and not (f.x == n.x and f.y == n.y and f.w == n.w and f.h == n.h)]
+        if around:
+            best = min(around, key=lambda i: frames[i].w * frames[i].h)
+            n.tags.append(frames[best].text)
+            used.add(best)
+    graph.skipped += [f.text for i, f in enumerate(frames) if i not in used]
 
     ids = {n.id for n in graph.nodes}
     for e in edges:
@@ -248,6 +468,21 @@ def page_graph(model: ElementTree.Element) -> Graph:
         label = " ".join(x for x in (label_text(e.value, e.style.keys.get("html") == "1"), edge_labels.get(e.id)) if x)
         graph.links.append(GLink(e.id, e.source, e.target, label, e.style))  # type: ignore[arg-type]
     return graph
+
+
+def attach_notes(graph: Graph) -> tuple[dict[str, list[str]], list[str]]:
+    """Les textes libres : chacun en note de la carte la plus proche s'il la touche presque, sinon à part (dans
+    l'ordre de lecture, de haut en bas)."""
+    reach = max(40.0, _median([min(n.w, n.h) for n in graph.nodes]) * 0.75)
+    notes: dict[str, list[str]] = {}
+    apart: list[str] = []
+    for t in sorted(graph.loose, key=lambda t: (t.y, t.x)):
+        near = min(graph.nodes, key=lambda n: _gap(n, t), default=None)
+        if near is not None and _gap(near, t) <= reach:
+            notes.setdefault(near.id, []).append(t.text)
+        else:
+            apart.append(t.text)
+    return notes, apart
 
 
 # ---------------------------------------------------------------------------- documents Mapline
@@ -277,9 +512,12 @@ def _bands(values: list[float], tol: float) -> dict[float, int]:
 
 
 def hex_color(value: Any) -> str | None:
-    """#RGB ou #RRGGBB → #RRGGBB ; tout le reste (none, default, dégradés) → None."""
+    """#RGB ou #RRGGBB → #RRGGBB ; light-dark(clair, sombre) → la couleur claire (schémas draw.io qui suivent le
+    thème) ; tout le reste (none, default, dégradés) → None."""
     if not isinstance(value, str):
         return None
+    if m := re.fullmatch(r"\s*light-dark\(\s*([^,()]+?)\s*,.*\)\s*", value):
+        value = m.group(1)
     m = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", value.strip())
     if not m:
         return None
@@ -317,6 +555,43 @@ def _side_of(x: str | None, y: str | None) -> str | None:
     return None
 
 
+SIZES = (12, 13, 14, 16, 18, 20, 24, 28)  # tailles de texte proposées par Mapline (src/model/theme.ts)
+_FONTS = (
+    ("caveat", re.compile(r"architects daughter|comic|caveat|kalam|indie flower|gloria|patrick hand|xkcd|virgil|segoe print", re.I)),
+    ("plex", re.compile(r"courier|mono|consolas|menlo|plex|code", re.I)),
+    ("lora", re.compile(r"georgia|times|garamond|lora|merriweather|cambria|palatino|book antiqua|(?<!sans-)serif", re.I)),
+)
+
+
+def box_style(style: Style, bold: bool = False) -> dict[str, Any]:
+    """Couleurs, police, taille et gras d'une forme draw.io, en BoxStyle Mapline (seulement ce qui change du défaut).
+
+    draw.io écrit en 12 par défaut et Mapline en 14 : les tailles suivent cette proportion, arrondies aux tailles
+    de Mapline."""
+    k = style.keys
+    s: dict[str, Any] = {}
+    bg, bc, color = hex_color(k.get("fillColor")), hex_color(k.get("strokeColor")), hex_color(k.get("fontColor"))
+    on_white = not bg or _luminance(bg) > 0.6
+    if bg and bg != "#FFFFFF":
+        s["bg"] = bg
+    if bc and bc != "#000000" and (not on_white or _visible_on_white(bc)):
+        s["bc"] = bc
+    if color and color != "#000000" and (not on_white or _visible_on_white(color)):
+        s["color"] = color
+    family = k.get("fontFamily", "")
+    font = next((f for f, pattern in _FONTS if pattern.search(family)), None) if family else None
+    if font:
+        s["font"] = font
+    size = _num(k.get("fontSize")) if k.get("fontSize") else 12
+    if size > 0 and size != 12:
+        scaled = min(SIZES, key=lambda v: abs(v - size * 14 / 12))
+        if scaled != 14:
+            s["size"] = scaled
+    if bold or (k.get("fontStyle") and int(_num(k["fontStyle"])) & 1):
+        s["weight"] = 700
+    return s
+
+
 def _node_kind(n: GNode, incoming: bool, outgoing: bool) -> str:
     if _CHOICE_SHAPES.fullmatch(n.style.shape) or _CHOICE_SHAPES.fullmatch(n.style.base):
         return "choice"
@@ -340,6 +615,7 @@ def _node_kind(n: GNode, incoming: bool, outgoing: bool) -> str:
 def to_flow(graph: Graph, colors: bool = True) -> dict[str, Any]:
     """Une page en Flow Mapline : les formes posées sur la grille dans l'ordre où draw.io les montre."""
     nodes, links = graph.nodes, graph.links
+    notes, apart = attach_notes(graph)
     incoming = {l.target for l in links}
     outgoing = {l.source for l in links}
     col_of = _bands([n.cx for n in nodes], max(30, _median([n.w for n in nodes]) * 0.5))
@@ -366,23 +642,17 @@ def to_flow(graph: Graph, colors: bool = True) -> dict[str, Any]:
         src: GNode = p["src"]
         kind = _node_kind(src, src.id in incoming, src.id in outgoing)
         node_id = ids[src.id]
-        if colors:
-            k = src.style.keys
-            s: dict[str, Any] = {}
-            bg, bc, color = hex_color(k.get("fillColor")), hex_color(k.get("strokeColor")), hex_color(k.get("fontColor"))
-            on_white = not bg or _luminance(bg) > 0.6
-            if bg and bg != "#FFFFFF":
-                s["bg"] = bg
-            if bc and bc != "#000000" and (not on_white or _visible_on_white(bc)):
-                s["bc"] = bc
-            if color and color != "#000000" and (not on_white or _visible_on_white(color)):
-                s["color"] = color
-            if k.get("fontStyle") and int(_num(k["fontStyle"])) & 1:
-                s["weight"] = 700
-            if s:
-                styles[f"node:{node_id}"] = s
-        text = src.text or {"start": "Début", "end": "Fin"}.get(kind, "")
-        flow_nodes.append({"id": node_id, "kind": kind, "col": p["col"], "row": p["row"], "text": text})
+        if colors and (s := box_style(src.style, src.bold)):
+            styles[f"node:{node_id}"] = s
+        text, tags = split_tags(src.text)
+        text = text or {"start": "Début", "end": "Fin"}.get(kind, "")
+        node: dict[str, Any] = {"id": node_id, "kind": kind, "col": p["col"], "row": p["row"], "text": text}
+        if src.tags or tags:
+            node["tags"] = list(dict.fromkeys(src.tags + tags))
+        note = "\n\n".join(t for t in [src.note, *notes.get(src.id, [])] if t)
+        if note:
+            node["note"] = note
+        flow_nodes.append(node)
 
     seen: set[tuple[str, str]] = set()
     flow_links = []
@@ -415,15 +685,20 @@ def to_flow(graph: Graph, colors: bool = True) -> dict[str, Any]:
             if from_side:
                 link["toSide"] = from_side
         flow_links.append(link)
-    return {"nodes": flow_nodes, "links": flow_links, "styles": styles}
+    flow: dict[str, Any] = {"nodes": flow_nodes, "links": flow_links, "styles": styles}
+    if apart:
+        flow["brief"] = "\n\n".join(apart)
+    return flow
 
 
 def to_sitemap(graph: Graph) -> dict[str, Any]:
     """Une page en Arborescence Mapline : chaque ligne va d'un écran vers un écran en dessous, dans le sens où elle
     a été tracée (sauf si seul son départ a une pointe). Formes sans ligne : écrans globaux. Un écran atteint deux
-    fois reste sous son premier parent."""
+    fois reste sous son premier parent, et garde l'autre chemin (« aussi depuis », tracé en pointillé dans Mapline).
+    Les textes libres deviennent la note de l'écran voisin, ou le brouillon de l'arborescence."""
     nodes, links = graph.nodes, graph.links
     by_id = {n.id: n for n in nodes}
+    notes, apart = attach_notes(graph)
     vertical = sum(abs(by_id[l.target].cy - by_id[l.source].cy) - abs(by_id[l.target].cx - by_id[l.source].cx) for l in links) >= 0
 
     def before(n: GNode) -> tuple[float, float]:
@@ -439,18 +714,29 @@ def to_sitemap(graph: Graph) -> dict[str, Any]:
         k = l.style.keys
         if k.get("endArrow") == "none" and k.get("startArrow") not in (None, "", "none"):
             source, target = target, source
-        if source == target:
+        if source == target or target in children[source]:
             continue
         children[source].append(target)
         has_parent.add(target)
     linked = {end for l in links for end in (l.source, l.target)}
     visited: set[str] = set()
+    screens: dict[str, dict[str, Any]] = {}
+    tree_parent: dict[str, str] = {}
+
+    def screen(n: GNode) -> dict[str, Any]:
+        out: dict[str, Any] = {"id": uid(), "name": n.text, "status": "new", "children": []}
+        note = "\n\n".join(t for t in [n.note, *notes.get(n.id, [])] if t)
+        if note:
+            out["note"] = note
+        screens[n.id] = out
+        return out
 
     def build(n: GNode) -> dict[str, Any]:
         visited.add(n.id)
-        out: dict[str, Any] = {"id": uid(), "name": n.text, "status": "new", "children": []}
+        out = screen(n)
         for c in sorted((by_id[i] for i in children[n.id]), key=order_key):
             if c.id not in visited:
+                tree_parent[c.id] = n.id
                 out["children"].append(build(c))
         return out
 
@@ -462,8 +748,17 @@ def to_sitemap(graph: Graph) -> dict[str, Any]:
     for n in candidates:  # boucles sans sommet : la forme la plus haute restante commence un arbre
         if n.id not in visited:
             roots.append(build(n))
-    globals_ = [{"id": uid(), "name": n.text, "status": "new", "children": []} for n in sorted((n for n in nodes if n.id not in linked), key=order_key)]
-    return {"roots": roots, "globals": globals_}
+    for source, targets in children.items():  # les autres chemins vers un écran déjà placé
+        for target in targets:
+            if tree_parent.get(target) != source and source in screens and target in screens:
+                also = screens[target].setdefault("also", [])
+                if screens[source]["id"] not in also:
+                    also.append(screens[source]["id"])
+    globals_ = [screen(n) for n in sorted((n for n in nodes if n.id not in linked), key=order_key)]
+    sitemap: dict[str, Any] = {"roots": roots, "globals": globals_}
+    if apart:
+        sitemap["draft"] = "\n\n".join(apart)
+    return sitemap
 
 
 def _count(screens: list[dict[str, Any]]) -> int:
@@ -528,9 +823,12 @@ def convert_with_pages(content: bytes, extension: str, title: str = "", mode: Mo
         notes = []
         if graph.dangling:
             notes.append(f"{graph.dangling} flèche(s) sans forme à un bout ignorée(s)")
+        if graph.loose:
+            notes.append(f"{len(graph.loose)} texte(s) libre(s) repris en note")
+            page["notes"] = len(graph.loose)
         if graph.skipped:
             listed = ", ".join(f"« {s} »" for s in graph.skipped[:5])
-            notes.append(f"textes seuls ou conteneurs ignorés : {listed}{'…' if len(graph.skipped) > 5 else ''}")
+            notes.append(f"cadres sans carte ignorés : {listed}{'…' if len(graph.skipped) > 5 else ''}")
         suffix = f" ({' ; '.join(notes)})" if notes else ""
         if page_mode in ("flow", "both"):
             flow = to_flow(graph, colors)
