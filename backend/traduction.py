@@ -349,9 +349,12 @@ def _mapline(texte: str) -> str | None:
         n = int(m2[1])
         return prefixe + f"{_n(n, 'arrow')} {'was' if n == 1 else 'were'} attached to no shape at one end: " \
                          f"{'it was' if n == 1 else 'they were'} not kept."
-    if m2 := re.fullmatch(rf"(textes et formes hors de la grille|textes seuls et cadres reliés à rien), laissés de côté : {_LQ}{_SUITE}", corps):
-        quoi = "text and shapes outside the grid" if m2[1].startswith("textes et") else "loose text and frames linked to nothing"
+    if m2 := re.fullmatch(rf"(textes et formes hors de la grille|cadres sans carte), laissés de côté : {_LQ}{_SUITE}", corps):
+        quoi = "text and shapes outside the grid" if m2[1].startswith("textes et") else "frames holding no card"
         return prefixe + f"{quoi}, left out: {m2[2]}{m2[3]}."
+    if m2 := re.fullmatch(r"(\d+) textes? libres? \(post-it, légendes?\) repris en notes?", corps):
+        n = int(m2[1])
+        return prefixe + f"{n} loose {'text' if n == 1 else 'texts'} (sticky notes, captions) kept as {'a note' if n == 1 else 'notes'}."
     morceaux = _morceau_mapline(corps[:1].lower() + corps[1:] if not prefixe else corps)
     if morceaux is None:
         return None
