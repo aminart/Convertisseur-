@@ -48,6 +48,8 @@ Portage du script `scripts/drawio-to-mapline.mjs` de Mapline, avec les mêmes r�
   globaux ; tous les écrans sont « À créer ». Un écran atteint par deux lignes reste sous la première et garde
   l'autre chemin (« aussi depuis »).
 - Ajouts de ConvertHub au script de Mapline :
+  - **cartes en plusieurs morceaux** (rectangle, texte posé dessus, pastilles « #étiquette ») : recomposées en une
+    seule carte, texte puis étiquettes ; une dernière ligne « #mot » donne les étiquettes, dans un Flow aussi ;
   - **textes libres, post-it et bulles** : en note de la carte (ou de l'écran) qu'ils touchent presque, sinon dans le
     texte au-dessus du Flow (le brouillon de l'Arborescence) ; l'infobulle d'une forme devient aussi sa note ;
   - **couloirs et cadres titrés** d'un Flow : leur titre devient une étiquette de chacune de leurs cartes ;

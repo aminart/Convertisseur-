@@ -151,7 +151,7 @@ def _cells(model: ElementTree.Element) -> list[Cell]:
             source=attrs.get("source"), target=attrs.get("target"), geo=geo, tooltip=tooltip,
         ))
     if not hidden and not folded:
-        return out
+        return _compose(out)
     by_id = {c.id: c for c in out}
 
     def masked(c: Cell) -> bool:
@@ -164,7 +164,7 @@ def _cells(model: ElementTree.Element) -> list[Cell]:
             cur = by_id.get(cur.parent) if cur.parent is not None else None
         return False
 
-    return [c for c in out if not masked(c)]
+    return _compose([c for c in out if not masked(c)])
 
 
 _CHOICE_SHAPES = re.compile(r"rhombus|mxgraph\.flowchart\.decision")
@@ -184,6 +184,84 @@ _NOTE_SHAPES = re.compile(r"note|note2|callout|mxgraph\.flowchart\.annotation_[1
 def _is_note(c: Cell) -> bool:
     """Un post-it, une bulle ou une annotation : un commentaire posé à côté des formes, pas une étape."""
     return bool(_NOTE_SHAPES.fullmatch(c.style.shape) or _NOTE_SHAPES.fullmatch(c.style.base))
+
+
+TAG_LINE = re.compile(r"^(#\S+)(\s+#\S+)*$")
+
+
+def split_tags(text: str) -> tuple[str, list[str]]:
+    """« Choisit un créneau\\n#irritant #mobile » → le texte et ses étiquettes (dernière ligne faite de « #mot »)."""
+    lines = text.split("\n")
+    if len(lines) > 1 and TAG_LINE.match(lines[-1].strip()):
+        return "\n".join(lines[:-1]).strip(), [t[1:] for t in lines[-1].split()]
+    return text, []
+
+
+def _compose(cells: list[Cell]) -> list[Cell]:
+    """Les cartes dessinées en plusieurs morceaux : un rectangle (souvent vide), un texte posé dessus et des pastilles
+    « #étiquette ». Elles redeviennent une seule forme : le rectangle prend le texte, puis les étiquettes en dernière
+    ligne ; les flèches accrochées aux morceaux le sont au rectangle.
+
+    Un rectangle n'est repris ainsi que s'il ne contient que des textes seuls, des pastilles « #mot » ou des formes
+    vides : un couloir ou une bande qui contient de vraies cartes reste tel quel."""
+    by_id = {c.id: c for c in cells}
+    edge_ids = {c.id for c in cells if c.edge}
+
+    def absolute(c: Cell) -> tuple[float, float]:
+        x, y, seen, cur = c.geo.x, c.geo.y, set(), c
+        while True:
+            p = by_id.get(cur.parent) if cur.parent is not None else None
+            if p is None or not p.vertex or p.id in seen:
+                return x, y
+            seen.add(p.id)
+            x, y, cur = x + p.geo.x, y + p.geo.y, p
+
+    def text(c: Cell) -> str:
+        return label_text(c.value, c.style.keys.get("html") == "1")
+
+    shapes = [c for c in cells if c.vertex and c.parent not in edge_ids and c.geo.w > 0 and c.geo.h > 0]
+    if len(shapes) < 2:
+        return cells
+    parents = {c.parent for c in shapes}
+    box = {c.id: (*absolute(c), c.geo.w, c.geo.h) for c in shapes}
+
+    def inside(b: Cell, a: Cell) -> bool:
+        bx, by, bw, bh = box[b.id]
+        ax, ay, aw, ah = box[a.id]
+        return (ax - 2 <= bx and ay - 2 <= by and bx + bw <= ax + aw + 2 and by + bh <= ay + ah + 2 and bw * bh < aw * ah)
+
+    candidates = [a for a in shapes if not _is_container(a, a.id in parents) and not _is_caption(a) and a.style.base != "image"]
+    absorbed: dict[str, str] = {}
+    for a in sorted(candidates, key=lambda c: box[c.id][2] * box[c.id][3]):  # les plus petits d'abord
+        if a.id in absorbed:
+            continue
+        within = [b for b in shapes if b.id not in absorbed and b is not a and inside(b, a)]
+        captions = [b for b in within if _is_caption(b) and text(b)]
+        chips = [b for b in within if not _is_caption(b) and TAG_LINE.match(text(b))]
+        empty = [b for b in within if not text(b)]
+        if not (captions or chips) or len(captions) + len(chips) + len(empty) != len(within):
+            continue
+        if not text(a) and not captions:
+            continue
+        own, tags = split_tags(text(a))
+        lines = [own] if own else []
+        lines += [text(b) for b in sorted(captions, key=lambda b: (box[b.id][1], box[b.id][0]))]
+        for b in sorted(chips, key=lambda b: (box[b.id][1], box[b.id][0])):
+            tags += [t[1:] for t in text(b).split()]
+        body = "\n".join(lines)
+        if tags:
+            body += "\n" + " ".join(f"#{t}" for t in dict.fromkeys(tags))
+        a.value = html.escape(body, quote=False).replace("\n", "<br>")
+        a.style.keys["html"] = "1"
+        for b in captions + chips:
+            absorbed[b.id] = a.id
+    if not absorbed:
+        return cells
+    for c in cells:
+        if c.edge:
+            c.source = absorbed.get(c.source, c.source) if c.source else c.source
+            c.target = absorbed.get(c.target, c.target) if c.target else c.target
+    return [c for c in cells if c.id not in absorbed]
 
 
 def _is_caption(c: Cell) -> bool:
@@ -566,10 +644,11 @@ def to_flow(graph: Graph, colors: bool = True) -> dict[str, Any]:
         node_id = ids[src.id]
         if colors and (s := box_style(src.style, src.bold)):
             styles[f"node:{node_id}"] = s
-        text = src.text or {"start": "Début", "end": "Fin"}.get(kind, "")
+        text, tags = split_tags(src.text)
+        text = text or {"start": "Début", "end": "Fin"}.get(kind, "")
         node: dict[str, Any] = {"id": node_id, "kind": kind, "col": p["col"], "row": p["row"], "text": text}
-        if src.tags:
-            node["tags"] = list(dict.fromkeys(src.tags))
+        if src.tags or tags:
+            node["tags"] = list(dict.fromkeys(src.tags + tags))
         note = "\n\n".join(t for t in [src.note, *notes.get(src.id, [])] if t)
         if note:
             node["note"] = note

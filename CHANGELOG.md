@@ -4,6 +4,9 @@
 
 ### Amélioré
 
+- draw.io → Mapline : une carte dessinée en plusieurs morceaux (rectangle, texte posé dessus, pastilles « #étiquette »)
+  ne perd plus son texte : elle redevient une seule carte avec son texte et ses étiquettes (avant, seule la pastille
+  restait). Dans un Flow, une dernière ligne « #mot » devient aussi des étiquettes.
 - draw.io → Mapline plus fidèle : les post-it, bulles et textes libres deviennent des notes de cartes (ou le texte
   au-dessus du Flow) au lieu d'être jetés ; le titre des couloirs et cadres devient une étiquette des cartes ; les
   couleurs `light-dark(…)` des schémas récents, la police, la taille et le gras du texte sont gardés ; les calques et

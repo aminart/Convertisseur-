@@ -22,7 +22,7 @@ from xml.etree import ElementTree
 
 from .drawio_mapline import (
     Cell, Style, _bands, _cells, _is_caption, _is_container, _median, _side_of, _visible_on_white, box_style,
-    hex_color, label_text, uid,
+    hex_color, label_text, split_tags, uid,
 )
 
 PERSONA_COLORS = 6  # taille de PERSONA_PALETTE dans Mapline
@@ -31,7 +31,6 @@ _OBJECTIF = re.compile(r"^\s*objectifs?\s*:?\s*", re.IGNORECASE)
 _PHASES = re.compile(r"^\s*phases?\s*:?\s*$", re.IGNORECASE)
 _ETAPES = re.compile(r"^\s*([ée]tapes?|steps?)\s*:?\s*$", re.IGNORECASE)
 _PERSONAS = re.compile(r"^\s*(personas?|acteurs?|r[ôo]les?)\s*:?\s*$", re.IGNORECASE)
-_TAGS = re.compile(r"^(#\S+)(\s+#\S+)*$")
 _CHOICE = re.compile(r"rhombus|mxgraph\.flowchart\.decision")
 
 
@@ -115,10 +114,7 @@ def _first_line(text: str) -> tuple[str, str]:
 
 def _card_text(text: str) -> tuple[str, list[str]]:
     """« Choisit un créneau\\n#irritant #mobile » → le texte et ses étiquettes."""
-    lines = text.split("\n")
-    if len(lines) > 1 and _TAGS.match(lines[-1].strip()):
-        return "\n".join(lines[:-1]).strip(), [t[1:] for t in lines[-1].split()]
-    return text, []
+    return split_tags(text)
 
 
 def _box_style(style: Style) -> dict[str, Any]:

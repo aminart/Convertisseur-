@@ -310,3 +310,34 @@ def test_arborescence_garde_les_autres_chemins_et_les_notes():
     assert fiche["name"] == "Fiche produit" and fiche["also"] == [promos["id"]] and promos["children"] == []
     assert fiche["note"] == "Avec avis clients"
     assert sitemap["draft"] == "Version 2"
+
+
+def test_cartes_en_plusieurs_morceaux_recomposees():
+    """Rectangle vide + texte posé dessus + pastille « #étiquette » : une seule carte, texte et étiquettes gardés."""
+    cells = [vertex("s1", "Découvre", "rounded=0;fillColor=#eeeeee;", 200, 0, 160, 40),
+             vertex("s2", "Réserve", "rounded=0;fillColor=#eeeeee;", 400, 0, 160, 40),
+             vertex("p", "Léa", "swimlane;horizontal=0;", 0, 60, 600, 140)]
+    for i, (x, text, tag) in enumerate([(200, "Cherche un créneau", "irritant"), (400, "Paie en ligne", "mobile")]):
+        cells += [vertex(f"r{i}", "", "rounded=1;fillColor=#ffffff;", x, 80, 140, 90),
+                  vertex(f"t{i}", text, "text;html=1;strokeColor=none;fillColor=none;", x + 10, 85, 120, 40),
+                  vertex(f"g{i}", f"#{tag}", "rounded=1;fillColor=#f8cecc;strokeColor=none;", x + 10, 140, 60, 20)]
+    cells.append(edge("e", "t0", "g1"))  # accrochée aux morceaux : reliée aux cartes
+    project, _ = run(file([("Carte [carte]", model(cells))]))
+    blueprint = project["docs"][0]["map"]
+    cards = sorted(blueprint["activities"].values(), key=lambda a: a["text"])
+    assert [(c["text"], c["tags"]) for c in cards] == [("Cherche un créneau", ["irritant"]), ("Paie en ligne", ["mobile"])]
+    assert [(l["from"], l["to"]) for l in blueprint["links"]] == [(cards[0]["id"], cards[1]["id"])]
+
+    project, _ = run(file([("Flow", model(cells[3:] + [edge("e", "r0", "r1")]))]))
+    nodes = project["docs"][0]["flow"]["nodes"]
+    assert sorted((n["text"], n["tags"]) for n in nodes) == [("Cherche un créneau", ["irritant"]), ("Paie en ligne", ["mobile"])]
+
+
+def test_une_bande_avec_de_vraies_cartes_reste_une_bande():
+    nodes, _, _ = flow_of([
+        vertex("band", "", "rounded=0;fillColor=#f5f5f5;", 0, 0, 600, 120),
+        vertex("a", "A", "rounded=1;", 20, 20), vertex("b", "B", "rounded=1;", 300, 20),
+        vertex("t", "#zone", "rounded=1;", 500, 20, 60, 20),
+        edge("e", "a", "b"),
+    ])
+    assert {"A", "B"} <= set(nodes)
