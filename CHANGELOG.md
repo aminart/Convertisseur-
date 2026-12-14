@@ -2,6 +2,8 @@
 
 ## [Non publié]
 
+## [0.5.0] — 2026-12-14
+
 ### Amélioré
 
 - draw.io → Mapline : une carte dessinée en plusieurs morceaux (rectangle, texte posé dessus, pastilles « #étiquette »)
