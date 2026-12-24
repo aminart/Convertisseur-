@@ -230,7 +230,8 @@ def _messages_mapline(pages: list[dict[str, Any]]) -> tuple[list[str], list[str]
             parties.append(f"un Flow de {_n(page['flow']['cards'], 'carte', 'cartes')} et {_n(page['flow']['links'], 'flèche', 'flèches')}")
         if "map" in page:
             m = page["map"]
-            parties.append(f"une Carte d'expérience de {_n(m['personas'], 'persona', 'personas')}, {_n(m['steps'], 'étape', 'étapes')} "
+            logiciels = f" (dont {_n(m['systems'], 'logiciel', 'logiciels')})" if m.get("systems") else ""
+            parties.append(f"une Carte d'expérience de {_n(m['personas'], 'persona', 'personas')}{logiciels}, {_n(m['steps'], 'étape', 'étapes')} "
                            f"et {_n(m['cards'], 'carte', 'cartes')}" + (f", reliées par {_n(m['links'], 'flèche', 'flèches')}" if m["links"] else ""))
         if "sitemap" in page:
             arbre = f"une Arborescence de {_n(page['sitemap']['screens'], 'écran', 'écrans')}"

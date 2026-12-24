@@ -303,7 +303,7 @@ const TYPES_DOC: Record<string, string> = {
 /** Carte d'expérience : les phases et les étapes en tête, une ligne par persona, les cartes de chaque case. */
 const CarteMapline: React.FC<{ carte: any }> = ({ carte }) => {
   const etapes: { id: string; title: string; slots: string[] }[] = carte.steps ?? [];
-  const personas: { id: string; name: string; role?: string }[] = carte.personas ?? [];
+  const personas: { id: string; name: string; role?: string; system?: boolean }[] = carte.personas ?? [];
   const phases: { title: string; span: number }[] = carte.phases ?? [];
   const activites: Record<string, { text?: string; kind?: string }> = carte.activities ?? {};
   const colonnes = etapes.flatMap((e) => (e.slots.length ? e.slots : [`${e.id}-0`]).map((slot) => ({ etape: e, slot })));
@@ -337,7 +337,7 @@ const CarteMapline: React.FC<{ carte: any }> = ({ carte }) => {
           <tbody>
             {personas.map((p) => (
               <tr key={p.id}>
-                <th scope="row">{p.name || "Persona"}{p.role && <span className="block font-normal text-ink-muted">{p.role}</span>}</th>
+                <th scope="row">{p.name || "Persona"}{p.system && <span className="block text-[12px] font-normal text-ink-subtle">{t("Logiciel")}</span>}{p.role && <span className="block font-normal text-ink-muted">{p.role}</span>}</th>
                 {colonnes.map(({ slot }) => (
                   <td key={slot}>
                     {cartes(p.id, slot).map((a, i) => (

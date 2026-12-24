@@ -2,6 +2,14 @@
 
 ## [Non publié]
 
+### Ajouté
+
+- draw.io → Carte d'expérience : les couloirs verticaux (personas en colonnes, étapes qui descendent) sont lus comme
+  les couloirs horizontaux, et reconnus en mode automatique.
+- Un couloir qui nomme un logiciel ou un système (« Agenda en ligne », « CRM », « Application mobile »…) devient un
+  persona logiciel, dessiné en carré arrondi dans Mapline. L'aperçu le signale, le compte rendu les compte, et le
+  sens inverse (Mapline → draw.io) le garde.
+
 ## [0.4.0] — 2026-12-11
 
 ### Sécurité
