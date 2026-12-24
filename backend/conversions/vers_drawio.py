@@ -209,7 +209,9 @@ def _map_page(name: str, blueprint: dict[str, Any], number: int) -> tuple[_Page,
         title = "<b>" + html.escape(str(persona.get("name") or ""), quote=False) + "</b>"
         if str(persona.get("role") or "").strip():
             title += "<br>" + _label(str(persona["role"]))
-        page.vertex("", f"rounded=1;whiteSpace=wrap;html=1;align=left;spacingLeft=10;fillColor={fill};strokeColor={stroke};", 0, y, _HEAD_W, height)
+        # Persona logiciel : coins moins arrondis, et persona=system pour la lecture retour
+        shape = "rounded=1;arcSize=6;persona=system;" if persona.get("system") is True else "rounded=1;"
+        page.vertex("", f"{shape}whiteSpace=wrap;html=1;align=left;spacingLeft=10;fillColor={fill};strokeColor={stroke};", 0, y, _HEAD_W, height)
         page.root[-1].set("value", title)  # étiquette déjà en HTML : le nom en gras, le rôle dessous
         for _, slot in slots:
             for k, card in enumerate(cell_cards(str(persona.get("id")), slot)):

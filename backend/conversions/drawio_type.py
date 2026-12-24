@@ -2,7 +2,7 @@
 sinon celui que la page laisse reconnaître (mode « Automatique »), sinon celui choisi pour tout le fichier.
 
 Reconnaissance, dans l'ordre :
-- Carte d'expérience : des couloirs draw.io (« swimlane ») qui contiennent des formes, ou des titres de rangée
+- Carte d'expérience : des couloirs draw.io (« swimlane », horizontaux ou verticaux) qui contiennent des formes, ou des titres de rangée
   « Phases », « Étapes », « Objectif : … » ;
 - Arborescence : des formes reliées par des traits sans pointe, ou un arbre tracé de haut en bas (chaque forme a au
   plus un parent, au moins une a plusieurs enfants, ni losange ni forme de début ou de fin) ;
@@ -40,12 +40,15 @@ def page_tag(name: str) -> tuple[str, str | None, str | None]:
 
 def recognize(model: ElementTree.Element, graph: Graph) -> tuple[str, str]:
     """Le type de document que la page laisse reconnaître, et pourquoi (pour le compte rendu)."""
-    from .drawio_carte import _ETAPES, _PHASES, _items
+    from .drawio_carte import _ETAPES, _PHASES, _items, _vertical_lanes
 
     items, _, _ = _items(model)
-    for lane in (i for i in items if i.container and i.w >= i.h):
+    for lane in (i for i in items if i.container):
         if any(lane.contains(o) and not o.container for o in items):
-            return "map", "couloirs de personas"
+            if lane.w >= lane.h:
+                return "map", "couloirs de personas"
+            if _vertical_lanes(items):
+                return "map", "couloirs verticaux de personas"
     if any(_PHASES.match(i.text) or _ETAPES.match(i.text) or re.match(r"^\s*objectifs?\s*:", i.text, re.IGNORECASE) for i in items):
         return "map", "rangées Phases, Étapes ou Objectif"
 

@@ -9,7 +9,11 @@ La page est lue comme une grille :
 - les cartes posées dans une case (persona × étape) sont les activités ; plusieurs cartes côte à côte dans une
   étape ouvrent des colonnes, plusieurs cartes l'une sous l'autre dans une case sont des alternatives ; un losange
   est un point de décision ; une dernière ligne faite de « #mot » donne les étiquettes ;
-- les flèches entre cartes sont les liens de la carte.
+- les flèches entre cartes sont les liens de la carte ;
+- des couloirs verticaux (les personas en colonnes, les étapes qui descendent) se lisent de la même façon, la page
+  tournée d'un quart de tour : les titres de gauche donnent alors les phases et les étapes ;
+- un couloir qui nomme un logiciel ou un système (« Agenda en ligne », « Logiciel de caisse », « CRM »…) donne un
+  persona logiciel, dessiné en carré arrondi dans Mapline.
 
 Le format produit est celui de Mapline (src/model/types.ts : Blueprint, MissionMapDoc).
 """
@@ -32,6 +36,11 @@ _PHASES = re.compile(r"^\s*phases?\s*:?\s*$", re.IGNORECASE)
 _ETAPES = re.compile(r"^\s*([ée]tapes?|steps?)\s*:?\s*$", re.IGNORECASE)
 _PERSONAS = re.compile(r"^\s*(personas?|acteurs?|r[ôo]les?)\s*:?\s*$", re.IGNORECASE)
 _CHOICE = re.compile(r"rhombus|mxgraph\.flowchart\.decision")
+# Un persona qui est un logiciel ou un système plutôt qu'une personne (Persona.system dans Mapline)
+_SYSTEM = re.compile(
+    r"\b(logiciels?|syst[èe]mes?|systems?|software|applis?|applications?|apps?|outils?|plate-?formes?|platforms?|api|"
+    r"crm|erp|sirh|serveurs?|servers?|bots?|chatbots?|back-?office|bases? de donn[ée]es|databases?|agenda en ligne|"
+    r"site web|site internet|website|portail|portal|intranet|extranet)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -72,6 +81,27 @@ class Lane:
     top: float
     bottom: float
     item: Item | None = None
+
+
+def _transposed(item: Item) -> Item:
+    """La forme vue après un quart de tour de la page (x ↔ y) : des couloirs verticaux deviennent horizontaux."""
+    return Item(item.id, item.text, item.style, item.y, item.x, item.h, item.w, item.container, item.caption, item.connected)
+
+
+def _vertical_lanes(items: list[Item]) -> bool:
+    """La page a des couloirs verticaux qui contiennent des formes, et aucun couloir horizontal."""
+    def holds(lane: Item) -> bool:
+        return any(lane.contains(o) and not o.container for o in items)
+    wide = [i for i in items if i.container and i.w >= i.h and holds(i)]
+    tall = [i for i in items if i.container and i.h > i.w and holds(i)]
+    return not wide and len(tall) >= 2
+
+
+def is_system(name: str, role: str = "", style: Style | None = None) -> bool:
+    """Le couloir nomme un logiciel ou un système, ou a été dessiné comme tel par ConvertHub (persona=system)."""
+    if style is not None and style.keys.get("persona") == "system":
+        return True
+    return bool(_SYSTEM.search(name) or _SYSTEM.search(role))
 
 
 def _items(model: ElementTree.Element) -> tuple[list[Item], list[Cell], dict[str, str]]:
@@ -122,7 +152,10 @@ def _box_style(style: Style) -> dict[str, Any]:
     return box_style(style)
 
 
-def _link(edge: Cell, source: str, target: str, label: str, colors: bool) -> dict[str, Any]:
+_TURN = {"left": "top", "top": "left", "right": "bottom", "bottom": "right"}
+
+
+def _link(edge: Cell, source: str, target: str, label: str, colors: bool, turned: bool = False) -> dict[str, Any]:
     k = edge.style.keys
     link: dict[str, Any] = {"id": uid(), "from": source, "to": target}
     if label:
@@ -136,6 +169,8 @@ def _link(edge: Cell, source: str, target: str, label: str, colors: bool) -> dic
     if k.get("endArrow") in ("none", "") and k.get("startArrow") not in (None, "", "none"):
         link["from"], link["to"] = target, source
         from_side, to_side = to_side, from_side
+    if turned:
+        from_side, to_side = _TURN.get(from_side or ""), _TURN.get(to_side or "")
     if from_side:
         link["fromSide"] = from_side
     if to_side:
@@ -176,6 +211,10 @@ def to_mission_map(model: ElementTree.Element, colors: bool = True) -> tuple[dic
     """La page en Blueprint Mapline, et ce qu'elle a donné (pour le compte rendu)."""
     items, edges, edge_labels = _items(model)
     info: dict[str, Any] = {"skipped": [], "dangling": 0}
+    turned = _vertical_lanes(items)
+    if turned:
+        items = [_transposed(i) for i in items]
+        info["vertical"] = True
     visible = [i for i in items if not i.container or i.text]
     if not visible:
         return None, info
@@ -308,7 +347,12 @@ def to_mission_map(model: ElementTree.Element, colors: bool = True) -> tuple[dic
     activities: dict[str, dict[str, Any]] = {}
     styles: dict[str, dict[str, Any]] = {}
     ids: dict[str, str] = {}
-    personas = [{"id": uid(), "name": l.name, "role": l.role, "color": n % PERSONA_COLORS} for n, l in enumerate(lanes)]
+    personas = []
+    for n, l in enumerate(lanes):
+        persona: dict[str, Any] = {"id": uid(), "name": l.name, "role": l.role, "color": n % PERSONA_COLORS}
+        if is_system(l.name, l.role, l.item.style if l.item else None):
+            persona["system"] = True
+        personas.append(persona)
     for n, step in enumerate(steps):
         placed = by_step.get(n, [])
         if not placed:
@@ -358,12 +402,13 @@ def to_mission_map(model: ElementTree.Element, colors: bool = True) -> tuple[dic
             continue
         seen.add((source, target))
         label = " ".join(t for t in (label_text(e.value, e.style.keys.get("html") == "1"), edge_labels.get(e.id)) if t)
-        links.append(_link(e, source, target, label, colors))
+        links.append(_link(e, source, target, label, colors, turned))
 
     blueprint = {
         "objective": objective, "phases": phases, "steps": steps, "personas": personas, "activities": activities,
         "scenes": {}, "links": links, "dividers": [], "tagColors": {}, "styles": styles, "storyboard": False,
         "textRows": [],
     }
-    info["map"] = {"personas": len(personas), "steps": len(steps), "cards": len(activities), "links": len(links)}
+    info["map"] = {"personas": len(personas), "steps": len(steps), "cards": len(activities), "links": len(links),
+                   "systems": sum(1 for p in personas if p.get("system"))}
     return blueprint, info

@@ -67,6 +67,10 @@ d'expérience**, lue comme une grille :
 
 - les **personas** sont les lignes : couloirs draw.io (« swimlane »), grandes bandes horizontales qui contiennent des
   cartes, ou à défaut les titres posés dans la colonne de gauche (première ligne : le nom, la suite : le rôle) ;
+- des **couloirs verticaux** (personas en colonnes, étapes qui descendent) se lisent de la même façon, la page tournée
+  d'un quart de tour : les titres de gauche donnent alors les phases et les étapes ;
+- un couloir qui nomme un **logiciel** ou un système (« Agenda en ligne », « Logiciel de caisse », « CRM »,
+  « Application mobile »…) donne un persona logiciel, dessiné en carré arrondi dans Mapline ;
 - au-dessus, la dernière rangée de titres donne les **étapes**, celle d'avant les **phases** (chaque étape va sous la
   phase au-dessus d'elle), le reste l'**objectif**. Des titres de ligne « Objectif : … », « Phases », « Étapes »
   fixent le rôle de leur rangée ;
@@ -75,7 +79,7 @@ d'expérience**, lue comme une grille :
   les étiquettes. Les flèches entre cartes deviennent les liens.
 
 Chaque page d'un fichier draw.io devient son propre onglet Mapline (`backend/conversions/drawio_type.py`). Avec
-« selon la page (automatique) », le choix par défaut, le type est reconnu page par page : couloirs ou rangées
+« selon la page (automatique) », le choix par défaut, le type est reconnu page par page : couloirs (horizontaux ou verticaux) ou rangées
 « Phases », « Étapes », « Objectif : … » → Carte d'expérience ; traits sans pointe, ou arbre tracé de haut en bas sans
 losange ni forme de début ou de fin → Arborescence ; sinon Flow. Un nom de page qui finit par `[carte]`, `[flow]`,
 `[arbo]` ou `[flow+arbo]` impose son type, quel que soit le choix fait pour le fichier ; le crochet est retiré du nom

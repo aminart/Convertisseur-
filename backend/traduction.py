@@ -186,7 +186,8 @@ _OBJETS = {"graphique": ("chart", "charts"), "SmartArt": ("SmartArt graphic", "S
            "objet incorporé": ("embedded object", "embedded objects"), "vidéo": ("video", "videos"),
            "son ou vidéo": ("audio or video clip", "audio or video clips"), "son": ("audio clip", "audio clips")}
 # Pourquoi une page draw.io a pris tel type
-_RAISONS = {"couloirs de personas": "persona lanes", "rangées Phases, Étapes ou Objectif": "Phases, Steps or Goal rows",
+_RAISONS = {"couloirs de personas": "persona lanes", "couloirs verticaux de personas": "vertical persona lanes",
+            "rangées Phases, Étapes ou Objectif": "Phases, Steps or Goal rows",
             "traits sans flèche": "lines without arrows", "arbre tracé de haut en bas": "tree drawn top to bottom"}
 _TYPES = {"Carte d'expérience": "Experience map", "Arborescence": "Sitemap", "Flow": "Flow", "Flow et Arborescence": "Flow and Sitemap"}
 _DOCUMENTS = {"Carte d'expérience": "Experience map", "Fiche persona": "Persona sheet", "Liens personas": "Persona links",
@@ -325,9 +326,10 @@ def _morceau_mapline(texte: str) -> str | None:
             partie, suffixe = m[1], f" ({raison(m[2])})"
         if m := re.fullmatch(r"un Flow de (\d+) cartes? et (\d+) flèches?", partie):
             sortie.append(f"a Flow with {_n(m[1], 'card')} and {_n(m[2], 'arrow')}{suffixe}")
-        elif m := re.fullmatch(r"une Carte d'expérience de (\d+) personas?, (\d+) étapes? et (\d+) cartes?(?:, reliées par (\d+) flèches?)?", partie):
-            liens = f", linked by {_n(m[4], 'arrow')}" if m[4] else ""
-            sortie.append(f"an Experience map with {_n(m[1], 'persona')}, {_n(m[2], 'step')} and {_n(m[3], 'card')}{liens}{suffixe}")
+        elif m := re.fullmatch(r"une Carte d'expérience de (\d+) personas?(?: \(dont (\d+) logiciels?\))?, (\d+) étapes? et (\d+) cartes?(?:, reliées par (\d+) flèches?)?", partie):
+            logiciels = f" ({m[2]} of them software)" if m[2] else ""
+            liens = f", linked by {_n(m[5], 'arrow')}" if m[5] else ""
+            sortie.append(f"an Experience map with {_n(m[1], 'persona')}{logiciels}, {_n(m[3], 'step')} and {_n(m[4], 'card')}{liens}{suffixe}")
         elif m := re.fullmatch(r"une Arborescence de (\d+) écrans?(?: \(\+ (\d+) écrans? accessibles? partout\))?", partie):
             partout = f" (+ {_n(m[2], 'screen')} reachable from everywhere)" if m[2] else ""
             sortie.append(f"a Sitemap with {_n(m[1], 'screen')}{partout}{suffixe}")
