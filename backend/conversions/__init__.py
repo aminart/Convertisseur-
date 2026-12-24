@@ -247,8 +247,11 @@ def _messages_mapline(pages: list[dict[str, Any]]) -> tuple[list[str], list[str]
                                   f"{'elle n’a' if n == 1 else 'elles n’ont'} pas été reprise{'s' if n > 1 else ''}.")
         if page["skipped"]:
             liste = ", ".join(f"« {t} »" for t in page["skipped"][:5]) + ("…" if len(page["skipped"]) > 5 else "")
-            quoi = "textes et formes hors de la grille" if "map" in page else "textes seuls et cadres reliés à rien"
+            quoi = "textes et formes hors de la grille" if "map" in page else "cadres sans carte"
             avertissements.append(f"{prefixe}{quoi}, laissés de côté : {liste}.")
+        if page.get("notes"):
+            rapport.append(f"{prefixe}{_n(page['notes'], 'texte libre (post-it, légende) repris en note', 'textes libres (post-it, légendes) repris en notes')}."
+                           if prefixe else f"{_n(page['notes'], 'texte libre (post-it, légende) repris en note', 'textes libres (post-it, légendes) repris en notes')}.")
     return rapport, avertissements
 
 

@@ -109,7 +109,7 @@ def test_comptes_rendus_sections():
 
 def test_comptes_rendus_mapline():
     pages = [
-        {"name": "Accueil", "dangling": 2, "skipped": ["Note", "Légende"], "flow": {"cards": 3, "links": 1},
+        {"name": "Accueil", "dangling": 2, "skipped": ["Note", "Légende"], "flow": {"cards": 3, "links": 1}, "notes": 2,
          "type": "Flow", "raison": "demandé par [flow] dans le nom"},
         {"name": "Site", "dangling": 0, "skipped": [], "sitemap": {"screens": 5, "globals": 1}, "raison": "reconnue : traits sans flèche"},
         {"name": "Parcours", "dangling": 1, "skipped": [], "map": {"personas": 2, "steps": 4, "cards": 6, "links": 0}},
@@ -121,9 +121,12 @@ def test_comptes_rendus_mapline():
     for m in traduits:
         _anglais(m)
     assert traduits[0] == "Page “Accueil”: a Flow with 3 cards and 1 arrow (asked for by [flow] in the name)."
-    assert traduits[1] == "Page “Site”: a Sitemap with 5 screens (+ 1 screen reachable from everywhere) (recognised: lines without arrows)."
-    assert traduits[3] == "A Flow with 1 card and 0 arrows and a Sitemap with 1 screen."
-    assert "2 arrows were attached to no shape at one end: they were not kept." in traduits[4]
+    assert traduits[1] == "Page “Accueil”: 2 loose texts (sticky notes, captions) kept as notes."
+    assert traduits[2] == "Page “Site”: a Sitemap with 5 screens (+ 1 screen reachable from everywhere) (recognised: lines without arrows)."
+    assert traduits[4] == "A Flow with 1 card and 0 arrows and a Sitemap with 1 screen."
+    assert "2 arrows were attached to no shape at one end: they were not kept." in traduits[5]
+    assert "Page “Accueil”: frames holding no card, left out: “Note”, “Légende”." in traduits
+    assert en("1 texte libre (post-it, légende) repris en note.") == "1 loose text (sticky notes, captions) kept as a note."
 
 
 def test_api_conversions_en_anglais(client):

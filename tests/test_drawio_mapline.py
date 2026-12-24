@@ -77,7 +77,8 @@ def test_flowchart_compresse_en_flow():
     assert non["style"] == "dashed" and non["color"] == "#B85450"
     assert flow["styles"][f"node:{by_text[chr(10).join(['Ouvre', 'l' + chr(39) + 'app'])]['id']}"] == {"bg": "#DAE8FC", "bc": "#6C8EBF"}
     assert "1 flèche(s) sans forme" in report[0]
-    assert "« Légende »" in report[0]
+    assert "1 texte(s) libre(s) repris en note" in report[0]
+    assert flow["brief"] == "Légende"  # loin des cartes : au-dessus du Flow
     json.dumps(project)  # sérialisable tel quel
 
 
@@ -204,3 +205,139 @@ def test_schema_extrait_d_un_svg():
     xml = file([("P", model([vertex("a", "A", "html=1;", 0, 0)]))])
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" content="{xml.replace("&", "&amp;").replace("<", "&lt;").replace(chr(34), "&quot;")}"/>'
     assert extract_drawio(svg.encode(), ".svg").decode() == xml
+
+
+# ---------------------------------------------------------------------------- fidélité de la conversion
+
+def flow_of(cells, **kw):
+    project, report = run(file([("P", model(cells))]), **kw)
+    flow = project["docs"][0]["flow"]
+    return {n["text"]: n for n in flow["nodes"]}, flow, report
+
+
+def test_couleurs_light_dark_gardees():
+    nodes, flow, _ = flow_of([
+        vertex("a", "A", "rounded=1;fillColor=light-dark(#dae8fc,#1d293b);strokeColor=light-dark(#6c8ebf,#5c79a3);", 0, 0),
+        vertex("b", "B", "rounded=1;", 0, 100),
+        edge("e", "a", "b", style="strokeColor=light-dark(#b85450,#ff9999);"),
+    ])
+    assert flow["styles"][f"node:{nodes['A']['id']}"] == {"bg": "#DAE8FC", "bc": "#6C8EBF"}
+    assert flow["links"][0]["color"] == "#B85450"
+
+
+def test_calques_et_formes_masques_ignores():
+    nodes, flow, _ = flow_of([
+        '<mxCell id="L2" parent="0" visible="0"/>',
+        vertex("a", "A", "rounded=1;", 0, 0), vertex("b", "B", "rounded=1;", 0, 100),
+        vertex("h", "Calque caché", "rounded=1;", 0, 200, parent="L2"),
+        '<mxCell id="x" value="Forme cachée" style="rounded=1;" vertex="1" parent="1" visible="0"><mxGeometry x="200" y="0" width="120" height="60" as="geometry"/></mxCell>',
+        '<mxCell id="g" value="" style="group" vertex="1" parent="1" collapsed="1"><mxGeometry x="200" y="200" width="200" height="100" as="geometry"/></mxCell>',
+        vertex("gi", "Dans le groupe replié", "rounded=1;", 0, 0, parent="g"),
+        edge("e", "a", "b"),
+    ])
+    assert sorted(nodes) == ["A", "B"]
+
+
+def test_notes_et_textes_libres_repris():
+    nodes, flow, report = flow_of([
+        vertex("titre", "Parcours d'inscription", "text;html=1;strokeColor=none;fillColor=none;", 0, -300, 300, 30),
+        vertex("a", "A", "rounded=1;", 0, 0), vertex("b", "B", "rounded=1;", 0, 100),
+        vertex("n", "Penser à valider", "shape=note;whiteSpace=wrap;fillColor=#fff2cc;", 130, 0, 100, 60),
+        vertex("t", "Écran à revoir", "text;html=1;strokeColor=none;fillColor=none;", 0, 165, 120, 20),
+        edge("e", "a", "b"),
+    ])
+    assert sorted(nodes) == ["A", "B"]
+    assert nodes["A"]["note"] == "Penser à valider" and nodes["B"]["note"] == "Écran à revoir"
+    assert flow["brief"] == "Parcours d'inscription"
+    assert "3 texte(s) libre(s) repris en note" in report[0]
+
+
+def test_couloirs_et_cadres_en_etiquettes():
+    nodes, _, _ = flow_of([
+        vertex("p", "Client", "swimlane;horizontal=0;", 0, 0, 600, 150),
+        vertex("a", "Commande", "rounded=1;", 50, 40, parent="p"),
+        vertex("q", "Banque", "swimlane;horizontal=0;", 0, 150, 600, 150),
+        vertex("b", "Débite", "rounded=1;", 250, 40, parent="q"),
+        edge("e", "a", "b"),
+    ])
+    assert nodes["Commande"]["tags"] == ["Client"] and nodes["Débite"]["tags"] == ["Banque"]
+
+
+def test_fleche_vers_un_groupe_et_embranchement():
+    nodes, flow, report = flow_of([
+        vertex("g", "", "group", 0, 0, 300, 60), vertex("a", "A", "rounded=1;", 0, 0, parent="g"),
+        vertex("b", "B", "rounded=1;", 180, 0, parent="g"),
+        vertex("c", "C", "rounded=1;", 180, 200), vertex("d", "D", "rounded=1;", 400, 300),
+        edge("e1", "g", "c"),  # vers le groupe : depuis la forme du groupe la plus proche de C
+        edge("e2", "d", "e1"),  # vers une flèche : vers là où va cette flèche
+    ])
+    assert "" not in nodes
+    ends = {(l["from"], l["to"]) for l in flow["links"]}
+    assert ends == {(nodes["B"]["id"], nodes["C"]["id"]), (nodes["D"]["id"], nodes["C"]["id"])}
+    assert "sans forme" not in report[0]
+
+
+def test_variables_infobulle_police_taille_gras():
+    nodes, flow, _ = flow_of([
+        '<UserObject label="%nom% ouvre %%" nom="Paul" placeholders="1" tooltip="Depuis le mail" id="a">'
+        '<mxCell style="rounded=1;html=1;fontSize=18;fontFamily=Georgia;" vertex="1" parent="1">'
+        '<mxGeometry x="0" y="0" width="120" height="60" as="geometry"/></mxCell></UserObject>',
+        vertex("b", "&lt;b&gt;Valide&lt;/b&gt;", "rounded=1;html=1;fontFamily=Courier New;", 0, 100),
+        vertex("c", "&lt;b&gt;Un&lt;/b&gt; mot", "rounded=1;html=1;", 0, 200),
+        edge("e", "a", "b"), edge("f", "b", "c"),
+    ])
+    assert nodes["Paul ouvre %"]["note"] == "Depuis le mail"
+    assert flow["styles"][f"node:{nodes['Paul ouvre %']['id']}"] == {"font": "lora", "size": 20}
+    assert flow["styles"][f"node:{nodes['Valide']['id']}"] == {"font": "plex", "weight": 700}
+    assert f"node:{nodes['Un mot']['id']}" not in flow["styles"]
+    _, flow, _ = flow_of([vertex("a", "A", "rounded=1;fontSize=18;fillColor=#dae8fc;", 0, 0)], colors=False)
+    assert flow["styles"] == {}
+
+
+def test_arborescence_garde_les_autres_chemins_et_les_notes():
+    project, _ = run(file([("Site", model([
+        vertex("h", "Accueil", "rounded=0;", 200, 0), vertex("c", "Catalogue", "rounded=0;", 0, 150),
+        vertex("p", "Promos", "rounded=0;", 400, 150), vertex("f", "Fiche produit", "rounded=0;", 200, 300),
+        vertex("n", "Avec avis clients", "shape=note;", 330, 300, 100, 60),
+        vertex("t", "Version 2", "text;strokeColor=none;fillColor=none;", 900, 600),
+        edge("l1", "h", "c", style="endArrow=none;"), edge("l2", "h", "p", style="endArrow=none;"),
+        edge("l3", "c", "f", style="endArrow=none;"), edge("l4", "p", "f", style="endArrow=none;"),
+    ]))]), mode="sitemap")
+    sitemap = project["docs"][0]["sitemap"]
+    accueil = sitemap["roots"][0]
+    catalogue, promos = accueil["children"]
+    fiche = catalogue["children"][0]
+    assert fiche["name"] == "Fiche produit" and fiche["also"] == [promos["id"]] and promos["children"] == []
+    assert fiche["note"] == "Avec avis clients"
+    assert sitemap["draft"] == "Version 2"
+
+
+def test_cartes_en_plusieurs_morceaux_recomposees():
+    """Rectangle vide + texte posé dessus + pastille « #étiquette » : une seule carte, texte et étiquettes gardés."""
+    cells = [vertex("s1", "Découvre", "rounded=0;fillColor=#eeeeee;", 200, 0, 160, 40),
+             vertex("s2", "Réserve", "rounded=0;fillColor=#eeeeee;", 400, 0, 160, 40),
+             vertex("p", "Léa", "swimlane;horizontal=0;", 0, 60, 600, 140)]
+    for i, (x, text, tag) in enumerate([(200, "Cherche un créneau", "irritant"), (400, "Paie en ligne", "mobile")]):
+        cells += [vertex(f"r{i}", "", "rounded=1;fillColor=#ffffff;", x, 80, 140, 90),
+                  vertex(f"t{i}", text, "text;html=1;strokeColor=none;fillColor=none;", x + 10, 85, 120, 40),
+                  vertex(f"g{i}", f"#{tag}", "rounded=1;fillColor=#f8cecc;strokeColor=none;", x + 10, 140, 60, 20)]
+    cells.append(edge("e", "t0", "g1"))  # accrochée aux morceaux : reliée aux cartes
+    project, _ = run(file([("Carte [carte]", model(cells))]))
+    blueprint = project["docs"][0]["map"]
+    cards = sorted(blueprint["activities"].values(), key=lambda a: a["text"])
+    assert [(c["text"], c["tags"]) for c in cards] == [("Cherche un créneau", ["irritant"]), ("Paie en ligne", ["mobile"])]
+    assert [(l["from"], l["to"]) for l in blueprint["links"]] == [(cards[0]["id"], cards[1]["id"])]
+
+    project, _ = run(file([("Flow", model(cells[3:] + [edge("e", "r0", "r1")]))]))
+    nodes = project["docs"][0]["flow"]["nodes"]
+    assert sorted((n["text"], n["tags"]) for n in nodes) == [("Cherche un créneau", ["irritant"]), ("Paie en ligne", ["mobile"])]
+
+
+def test_une_bande_avec_de_vraies_cartes_reste_une_bande():
+    nodes, _, _ = flow_of([
+        vertex("band", "", "rounded=0;fillColor=#f5f5f5;", 0, 0, 600, 120),
+        vertex("a", "A", "rounded=1;", 20, 20), vertex("b", "B", "rounded=1;", 300, 20),
+        vertex("t", "#zone", "rounded=1;", 500, 20, 60, 20),
+        edge("e", "a", "b"),
+    ])
+    assert {"A", "B"} <= set(nodes)

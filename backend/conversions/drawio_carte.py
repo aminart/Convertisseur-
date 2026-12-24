@@ -25,8 +25,8 @@ from typing import Any
 from xml.etree import ElementTree
 
 from .drawio_mapline import (
-    Cell, Style, _bands, _cells, _is_caption, _is_container, _luminance, _median, _side_of, _visible_on_white,
-    hex_color, label_text, uid,
+    Cell, Style, _bands, _cells, _is_caption, _is_container, _median, _side_of, _visible_on_white, box_style,
+    hex_color, label_text, split_tags, uid,
 )
 
 PERSONA_COLORS = 6  # taille de PERSONA_PALETTE dans Mapline
@@ -35,7 +35,6 @@ _OBJECTIF = re.compile(r"^\s*objectifs?\s*:?\s*", re.IGNORECASE)
 _PHASES = re.compile(r"^\s*phases?\s*:?\s*$", re.IGNORECASE)
 _ETAPES = re.compile(r"^\s*([ée]tapes?|steps?)\s*:?\s*$", re.IGNORECASE)
 _PERSONAS = re.compile(r"^\s*(personas?|acteurs?|r[ôo]les?)\s*:?\s*$", re.IGNORECASE)
-_TAGS = re.compile(r"^(#\S+)(\s+#\S+)*$")
 _CHOICE = re.compile(r"rhombus|mxgraph\.flowchart\.decision")
 # Un persona qui est un logiciel ou un système plutôt qu'une personne (Persona.system dans Mapline)
 _SYSTEM = re.compile(
@@ -145,27 +144,12 @@ def _first_line(text: str) -> tuple[str, str]:
 
 def _card_text(text: str) -> tuple[str, list[str]]:
     """« Choisit un créneau\\n#irritant #mobile » → le texte et ses étiquettes."""
-    lines = text.split("\n")
-    if len(lines) > 1 and _TAGS.match(lines[-1].strip()):
-        return "\n".join(lines[:-1]).strip(), [t[1:] for t in lines[-1].split()]
-    return text, []
+    return split_tags(text)
 
 
 def _box_style(style: Style) -> dict[str, Any]:
-    """Les couleurs d'une forme draw.io, comme pour les cartes d'un Flow."""
-    k = style.keys
-    s: dict[str, Any] = {}
-    bg, bc, color = hex_color(k.get("fillColor")), hex_color(k.get("strokeColor")), hex_color(k.get("fontColor"))
-    on_white = not bg or _luminance(bg) > 0.6
-    if bg and bg != "#FFFFFF":
-        s["bg"] = bg
-    if bc and bc != "#000000" and (not on_white or _visible_on_white(bc)):
-        s["bc"] = bc
-    if color and color != "#000000" and (not on_white or _visible_on_white(color)):
-        s["color"] = color
-    if k.get("fontStyle") and int(float(k["fontStyle"])) & 1:
-        s["weight"] = 700
-    return s
+    """Les couleurs, la police et la taille d'une forme draw.io, comme pour les cartes d'un Flow."""
+    return box_style(style)
 
 
 _TURN = {"left": "top", "top": "left", "right": "bottom", "bottom": "right"}
